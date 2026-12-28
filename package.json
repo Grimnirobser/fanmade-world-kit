@@ -1,0 +1,12 @@
+{
+  "name": "fanmade-world-kit",
+  "private": true,
+  "description": "Check how independently modeled rooms connect at their doorways.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "demo": "node check.mjs examples/studio.json examples/rotated.json",
+    "test": "node --test",
+    "template": "node examples/build-studio.mjs"
+  }
+}

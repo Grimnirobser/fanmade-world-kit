@@ -1,0 +1,9 @@
+{
+  "format": "world-openings/1",
+  "place": "demo.campus.studio",
+  "revision": "0000000000000001",
+  "openings": [
+    { "id": "west", "frame": [-2, 0, 3, 3.141592653589793], "width": 1.2, "height": 2.2 },
+    { "id": "east", "frame": [2, 0, 3, 3.141592653589793], "width": 1.2, "height": 2.2 }
+  ]
+}
