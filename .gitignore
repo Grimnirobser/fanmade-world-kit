@@ -21,3 +21,16 @@ private/
 uploads/
 work/
 !examples/studio.glb
+
+*.worldkit
+*.sqlite*
+.data/
+*.tmp
+.env.local
+!examples/campus/walk.glb
+!examples/campus/building.glb
+!examples/campus/hall.glb
+!examples/campus/passage.glb
+!examples/campus/class.glb
+!assets/studio-desktop.jpg
+!assets/studio-touch.jpg

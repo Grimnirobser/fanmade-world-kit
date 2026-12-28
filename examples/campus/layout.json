@@ -1,0 +1,46 @@
+{
+  "format": "world-layout/1",
+  "title": "Campus open day",
+  "parts": [
+    {
+      "id": "walk",
+      "name": "Courtyard walk",
+      "file": "walk.glb"
+    },
+    {
+      "id": "hall",
+      "name": "Entrance hall",
+      "file": "hall.glb"
+    },
+    {
+      "id": "passage",
+      "name": "Gallery",
+      "file": "passage.glb"
+    },
+    {
+      "id": "class",
+      "name": "Classroom",
+      "file": "class.glb"
+    }
+  ],
+  "links": [
+    {
+      "from": "walk",
+      "exit": "north",
+      "to": "hall",
+      "entry": "south"
+    },
+    {
+      "from": "hall",
+      "exit": "east",
+      "to": "passage",
+      "entry": "west"
+    },
+    {
+      "from": "passage",
+      "exit": "south",
+      "to": "class",
+      "entry": "north"
+    }
+  ]
+}
