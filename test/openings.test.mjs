@@ -126,18 +126,28 @@ test('the CLI and both READMEs agree on the examples and return codes', () => {
   }
 })
 
-test('both guides link to the other language and include all local assets', () => {
-  for (const [name, language, alternate, other] of [
-    ['README.md', 'en', 'README.zh-CN.md', 'zh'],
-    ['README.zh-CN.md', 'zh', 'README.md', 'en']
-  ]) {
-    const page = readFileSync(new URL(name, root), 'utf8')
-    const nav = page.slice(0, page.indexOf('</p>'))
-    const link = nav.split('href="./' + alternate + '"')[1].split('</a>')[0]
-    assert(link.includes('lang-' + other + '.svg'))
-    assert(nav.includes('lang-' + language + '-selected.svg'))
-    assert(page.includes('doorways-compact-' + language + '.svg'))
-    for (const [, file] of page.matchAll(/(?:src|srcset|href)="(\.\/[^"]+)"/g)) {
+const guides = ['README.md', 'README.zh-CN.md'].map(file => readFileSync(new URL(file, root), 'utf8'))
+
+test('both language controls are text links even if image hosting fails', () => {
+  for (const [i, guide] of guides.entries()) {
+    const nav = guide.split('</p>')[0]
+    const controls = [...nav.matchAll(/<a href="([^"]+)"[^>]*><kbd>([^<]*)<\/kbd><\/a>/g)]
+    assert.deepEqual(controls.map(m => m[1]), ['./README.md', './README.zh-CN.md'])
+    const labels = controls.map(m => m[2].replaceAll('&emsp;', '').trim())
+    assert.deepEqual(labels, i === 0 ? ['✓ English', '简体中文'] : ['English', '✓ 简体中文'])
+  }
+})
+
+test('the two measurements remain visible offline and illustrations stay available as links', () => {
+  for (const [i, guide] of guides.entries()) {
+    const lang = i === 0 ? 'en' : 'zh'
+    assert.doesNotMatch(guide, /<(?:img|picture|source)\b|!\[/i)
+    const comparison = guide.split('## ')[0]
+    assert.match(comparison, /4\.00 m[\s\S]*4\.20 m[\s\S]*20 cm/)
+    for (const prefix of ['doorways-', 'doorways-compact-']) {
+      assert(comparison.includes('href="./assets/' + prefix + lang + '.svg"'))
+    }
+    for (const [, file] of guide.matchAll(/href="(\.\/[^"]+)"/g)) {
       assert(readFileSync(new URL(file, root)).length, file)
     }
   }

@@ -1,9 +1,9 @@
 <p align="center">
-  <a href="./README.md" title="English"><img src="./assets/lang-en-selected.svg" width="116" height="36" alt="English"></a>&nbsp;
-  <a href="./README.zh-CN.md" title="切换到简体中文"><img src="./assets/lang-zh.svg" width="116" height="36" alt="简体中文"></a>
+  <a href="./README.md" title="English"><kbd>&emsp;✓ English&emsp;</kbd></a>&nbsp;
+  <a href="./README.zh-CN.md" title="切换到简体中文"><kbd>&emsp;简体中文&emsp;</kbd></a>
 </p>
 
-<h1 align="center"><img src="./assets/mark.svg" width="36" height="36" alt=""> FanMade World Kit</h1>
+<h1 align="center">FanMade World Kit</h1>
 <p align="center"><strong>Will your 3D room line up with someone else’s hallway?</strong></p>
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
@@ -12,14 +12,22 @@
   <a href="#contributing">Contribute</a>
 </p>
 
-<picture>
-  <source media="(max-width: 680px)" srcset="./assets/doorways-compact-en.svg">
-  <img src="./assets/doorways-en.svg" width="100%" alt="Two views of a fictional studio. The doorways are 4.00 m apart on the left. On the right, the east doorway is 200 mm beyond its expected position.">
-</picture>
+FanMade World Kit lets two authors build a room and a hallway separately. Use the hallway’s doorway measurements to check your room locally, even if the two models have different origins or orientations.
 
-FanMade World Kit helps people build a shared 3D campus one room at a time. A hallway author shares the doorway measurements. A room author can then check their own model locally, even if they used a different origin or facing direction.
+Suppose the hallway doors are **4 metres apart**. Once the west door lines up, how far off is the east door?
 
-The example above shows why a second door matters. Align the west door in both rooms and the east door in the second room still misses the hallway by **20 cm**.
+<div align="center">
+<table>
+  <thead>
+    <tr><th width="220" align="center">Room</th><th width="175" align="center">Door spacing</th><th width="200" align="center">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td align="center"><a href="./examples/rotated.json">Rotated 90°</a></td><td align="center"><code>4.00 m</code></td><td align="center"><strong>✓ Aligned</strong></td></tr>
+    <tr><td align="center"><a href="./examples/drift.json">East door moved</a></td><td align="center"><code>4.20 m</code></td><td align="center"><strong>✗ Off by 20 cm</strong></td></tr>
+  </tbody>
+</table>
+<p><a href="./assets/doorways-en.svg">View 3D diagram</a> · <a href="./assets/doorways-compact-en.svg">Portrait layout</a></p>
+</div>
 
 ## Quick start
 

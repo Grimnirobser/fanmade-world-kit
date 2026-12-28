@@ -1,9 +1,9 @@
 <p align="center">
-  <a href="./README.md" title="Switch to English"><img src="./assets/lang-en.svg" width="116" height="36" alt="English"></a>&nbsp;
-  <a href="./README.zh-CN.md" title="简体中文"><img src="./assets/lang-zh-selected.svg" width="116" height="36" alt="简体中文"></a>
+  <a href="./README.md" title="Switch to English"><kbd>&emsp;English&emsp;</kbd></a>&nbsp;
+  <a href="./README.zh-CN.md" title="简体中文"><kbd>&emsp;✓ 简体中文&emsp;</kbd></a>
 </p>
 
-<h1 align="center"><img src="./assets/mark.svg" width="36" height="36" alt=""> FanMade World Kit</h1>
+<h1 align="center">FanMade World Kit</h1>
 <p align="center"><strong>你建的房间，能和别人建的走廊对上吗？</strong></p>
 <p align="center">
   <a href="#快速上手">快速上手</a> ·
@@ -12,14 +12,22 @@
   <a href="#参与共建">参与共建</a>
 </p>
 
-<picture>
-  <source media="(max-width: 680px)" srcset="./assets/doorways-compact-zh.svg">
-  <img src="./assets/doorways-zh.svg" width="100%" alt="虚构工作室的两种门位。左图两扇门的中心距为 4.00 米，右图东门向外偏了 200 毫米。">
-</picture>
+不同作者可以分别建造房间和走廊。拿到走廊的入口表后，你就能在本机检查房间的门位。即使两边的坐标原点和朝向不同，也可以直接比较。
 
-FanMade World Kit 帮助不同作者把各自建好的房间拼进同一个三维校园。负责走廊的人提供入口尺寸和位置，负责房间的人就能在本机检查模型。双方可以使用不同的坐标原点和朝向。
+假设走廊两扇门的中心距为 **4 米**。西门对齐后，东门还有多大偏差？
 
-上图中，两个方案的西门都能对齐。再看东门，右边的方案与走廊相差 **20 厘米**。这就是为什么要一起检查所有入口。
+<div align="center">
+<table>
+  <thead>
+    <tr><th width="220" align="center">房间样例</th><th width="175" align="center">门心间距</th><th width="200" align="center">检查结果</th></tr>
+  </thead>
+  <tbody>
+    <tr><td align="center"><a href="./examples/rotated.json">整体旋转 90°</a></td><td align="center"><code>4.00 m</code></td><td align="center"><strong>✓ 对齐</strong></td></tr>
+    <tr><td align="center"><a href="./examples/drift.json">东门外移</a></td><td align="center"><code>4.20 m</code></td><td align="center"><strong>✗ 偏差 20 cm</strong></td></tr>
+  </tbody>
+</table>
+<p><a href="./assets/doorways-zh.svg">查看三维示意图</a> · <a href="./assets/doorways-compact-zh.svg">竖版示意图</a></p>
+</div>
 
 ## 快速上手
 
