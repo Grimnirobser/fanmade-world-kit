@@ -1,7 +1,13 @@
-<p align="center">
-  <a href="./README.md" title="English"><kbd>&emsp;✓ English&emsp;</kbd></a>&nbsp;
-  <a href="./README.zh-CN.md" title="切换到简体中文"><kbd>&emsp;简体中文&emsp;</kbd></a>
-</p>
+<div align="center">
+  <table>
+    <thead>
+      <tr>
+        <th align="center" width="120"><a href="./README.md" title="English">&nbsp;✓ English&nbsp;</a></th>
+        <th align="center" width="120"><a href="./README.zh-CN.md" title="简体中文">&nbsp;简体中文&nbsp;</a></th>
+      </tr>
+    </thead>
+  </table>
+</div>
 
 <h1 align="center">FanMade World Kit</h1>
 <p align="center"><strong>Will your 3D room line up with someone else’s hallway?</strong></p>
@@ -19,11 +25,11 @@ Suppose the hallway doors are **4 metres apart**. Once the west door lines up, h
 <div align="center">
 <table>
   <thead>
-    <tr><th width="220" align="center">Room</th><th width="175" align="center">Door spacing</th><th width="200" align="center">Result</th></tr>
+    <tr><th width="220" align="center">Model</th><th width="175" align="center">Spacing</th><th width="200" align="center">Offset</th></tr>
   </thead>
   <tbody>
-    <tr><td align="center"><a href="./examples/rotated.json">Rotated 90°</a></td><td align="center"><code>4.00 m</code></td><td align="center"><strong>✓ Aligned</strong></td></tr>
-    <tr><td align="center"><a href="./examples/drift.json">East door moved</a></td><td align="center"><code>4.20 m</code></td><td align="center"><strong>✗ Off by 20 cm</strong></td></tr>
+    <tr><td align="center"><a href="./examples/rotated.json">90° turn</a></td><td align="center"><code>4.00 m</code></td><td align="center"><strong>✓ 0 cm</strong></td></tr>
+    <tr><td align="center"><a href="./examples/drift.json">East shift</a></td><td align="center"><code>4.20 m</code></td><td align="center"><strong>✗ 20 cm</strong></td></tr>
   </tbody>
 </table>
 <p><a href="./assets/doorways-en.svg">View 3D diagram</a> · <a href="./assets/doorways-compact-en.svg">Portrait layout</a></p>

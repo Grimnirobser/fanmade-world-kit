@@ -130,10 +130,10 @@ const guides = ['README.md', 'README.zh-CN.md'].map(file => readFileSync(new URL
 
 test('both language controls are text links even if image hosting fails', () => {
   for (const [i, guide] of guides.entries()) {
-    const nav = guide.split('</p>')[0]
-    const controls = [...nav.matchAll(/<a href="([^"]+)"[^>]*><kbd>([^<]*)<\/kbd><\/a>/g)]
+    const nav = guide.split('</table>')[0]
+    const controls = [...nav.matchAll(/<a href="([^"]+)"[^>]*>([^<]*)<\/a>/g)]
     assert.deepEqual(controls.map(m => m[1]), ['./README.md', './README.zh-CN.md'])
-    const labels = controls.map(m => m[2].replaceAll('&emsp;', '').trim())
+    const labels = controls.map(m => m[2].replaceAll('&nbsp;', '').trim())
     assert.deepEqual(labels, i === 0 ? ['✓ English', '简体中文'] : ['English', '✓ 简体中文'])
   }
 })

@@ -1,7 +1,13 @@
-<p align="center">
-  <a href="./README.md" title="Switch to English"><kbd>&emsp;English&emsp;</kbd></a>&nbsp;
-  <a href="./README.zh-CN.md" title="简体中文"><kbd>&emsp;✓ 简体中文&emsp;</kbd></a>
-</p>
+<div align="center">
+  <table>
+    <thead>
+      <tr>
+        <th align="center" width="120"><a href="./README.md" title="English">&nbsp;English&nbsp;</a></th>
+        <th align="center" width="120"><a href="./README.zh-CN.md" title="简体中文">&nbsp;✓ 简体中文&nbsp;</a></th>
+      </tr>
+    </thead>
+  </table>
+</div>
 
 <h1 align="center">FanMade World Kit</h1>
 <p align="center"><strong>你建的房间，能和别人建的走廊对上吗？</strong></p>
@@ -19,11 +25,11 @@
 <div align="center">
 <table>
   <thead>
-    <tr><th width="220" align="center">房间样例</th><th width="175" align="center">门心间距</th><th width="200" align="center">检查结果</th></tr>
+    <tr><th width="220" align="center">样例</th><th width="175" align="center">门距</th><th width="200" align="center">偏差</th></tr>
   </thead>
   <tbody>
-    <tr><td align="center"><a href="./examples/rotated.json">整体旋转 90°</a></td><td align="center"><code>4.00 m</code></td><td align="center"><strong>✓ 对齐</strong></td></tr>
-    <tr><td align="center"><a href="./examples/drift.json">东门外移</a></td><td align="center"><code>4.20 m</code></td><td align="center"><strong>✗ 偏差 20 cm</strong></td></tr>
+    <tr><td align="center"><a href="./examples/rotated.json">旋转 90°</a></td><td align="center"><code>4.00 m</code></td><td align="center"><strong>✓ 0 cm</strong></td></tr>
+    <tr><td align="center"><a href="./examples/drift.json">东门外移</a></td><td align="center"><code>4.20 m</code></td><td align="center"><strong>✗ 20 cm</strong></td></tr>
   </tbody>
 </table>
 <p><a href="./assets/doorways-zh.svg">查看三维示意图</a> · <a href="./assets/doorways-compact-zh.svg">竖版示意图</a></p>
