@@ -7,12 +7,15 @@
 <p align="center"><strong>你建的房间，能和别人建的走廊对上吗？</strong></p>
 <p align="center">
   <a href="#快速上手">快速上手</a> ·
-  <a href="./examples/studio.glb">Blender 模板</a> ·
+  <a href="./examples/studio.glb">模型模板</a> ·
   <a href="#入口格式">入口格式</a> ·
   <a href="#参与共建">参与共建</a>
 </p>
 
-![虚构工作室的两种门位。左图两扇门的中心距为 4.00 米，右图东门向外偏了 200 毫米。](./assets/doorways-zh.svg)
+<picture>
+  <source media="(max-width: 680px)" srcset="./assets/doorways-compact-zh.svg">
+  <img src="./assets/doorways-zh.svg" width="100%" alt="虚构工作室的两种门位。左图两扇门的中心距为 4.00 米，右图东门向外偏了 200 毫米。">
+</picture>
 
 FanMade World Kit 帮助不同作者把各自建好的房间拼进同一个三维校园。负责走廊的人提供入口尺寸和位置，负责房间的人就能在本机检查模型。双方可以使用不同的坐标原点和朝向。
 

@@ -7,12 +7,15 @@
 <p align="center"><strong>Will your 3D room line up with someone else’s hallway?</strong></p>
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="./examples/studio.glb">Blender template</a> ·
-  <a href="#doorway-format">Doorway format</a> ·
-  <a href="#contributing">Contributing</a>
+  <a href="./examples/studio.glb">Template</a> ·
+  <a href="#doorway-format">Format</a> ·
+  <a href="#contributing">Contribute</a>
 </p>
 
-![Two views of a fictional studio. The doorways are 4.00 m apart on the left. On the right, the east doorway is 200 mm beyond its expected position.](./assets/doorways-en.svg)
+<picture>
+  <source media="(max-width: 680px)" srcset="./assets/doorways-compact-en.svg">
+  <img src="./assets/doorways-en.svg" width="100%" alt="Two views of a fictional studio. The doorways are 4.00 m apart on the left. On the right, the east doorway is 200 mm beyond its expected position.">
+</picture>
 
 FanMade World Kit helps people build a shared 3D campus one room at a time. A hallway author shares the doorway measurements. A room author can then check their own model locally, even if they used a different origin or facing direction.
 

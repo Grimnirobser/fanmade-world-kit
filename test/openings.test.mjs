@@ -125,3 +125,20 @@ test('the CLI and both READMEs agree on the examples and return codes', () => {
     assert(doc.includes('href="./README.md"') && doc.includes('href="./README.zh-CN.md"'))
   }
 })
+
+test('both guides link to the other language and include all local assets', () => {
+  for (const [name, language, alternate, other] of [
+    ['README.md', 'en', 'README.zh-CN.md', 'zh'],
+    ['README.zh-CN.md', 'zh', 'README.md', 'en']
+  ]) {
+    const page = readFileSync(new URL(name, root), 'utf8')
+    const nav = page.slice(0, page.indexOf('</p>'))
+    const link = nav.split('href="./' + alternate + '"')[1].split('</a>')[0]
+    assert(link.includes('lang-' + other + '.svg'))
+    assert(nav.includes('lang-' + language + '-selected.svg'))
+    assert(page.includes('doorways-compact-' + language + '.svg'))
+    for (const [, file] of page.matchAll(/(?:src|srcset|href)="(\.\/[^"]+)"/g)) {
+      assert(readFileSync(new URL(file, root)).length, file)
+    }
+  }
+})
