@@ -1,6 +1,8 @@
+import { textureKeys, writePhysical } from './materials.mjs'
+import { splatKey, writeSplats } from './splats.mjs'
 import { budgets, requireThat } from './geometry.mjs'
 
-function writeMaterial(m) {
+function writeMaterial(m, texture, used) {
   const p = { baseColorFactor: m.color, metallicFactor: m.metal, roughnessFactor: m.rough }
   const out = { pbrMetallicRoughness: p, doubleSided: !!m.double }
   if (m.glow) out.emissiveFactor = m.glow
@@ -8,17 +10,41 @@ function writeMaterial(m) {
     out.alphaMode = m.alphaMode
     if (m.alphaMode === 'MASK') out.alphaCutoff = m.cutoff
   }
-  if (m.map !== undefined) p.baseColorTexture = { index: m.map }
-  if (m.orm !== undefined) p.metallicRoughnessTexture = { index: m.orm }
-  if (m.normal !== undefined) out.normalTexture = { index: m.normal }
-  if (m.emissive !== undefined) out.emissiveTexture = { index: m.emissive }
-  if (m.ao !== undefined) out.occlusionTexture = { index: m.ao }
+  if (m.unlit) (out.extensions ??= {}).KHR_materials_unlit = {}
+  if (m.strength !== undefined)
+    (out.extensions ??= {}).KHR_materials_emissive_strength = { emissiveStrength: m.strength }
+  if (m.frames) out.extras = { kitFrames: m.frames }
+  function refFor(key) {
+    const ref = { index: texture(m[key], m.samplers?.[key]) }
+    if (m.channels?.[key]) ref.texCoord = m.channels[key]
+    if (m.transforms?.[key]) {
+      ref.extensions = { KHR_texture_transform: m.transforms[key] }
+      used.add('KHR_texture_transform')
+    }
+    return ref
+  }
+  writePhysical(out, m, refFor)
+  for (const key of Object.keys(out.extensions ?? {})) used.add(key)
+  for (const [key, field] of [
+    ['map', 'baseColorTexture'],
+    ['orm', 'metallicRoughnessTexture'],
+    ['normal', 'normalTexture'],
+    ['emissive', 'emissiveTexture'],
+    ['ao', 'occlusionTexture']
+  ]) {
+    if (m[key] === undefined) continue
+    const ref = refFor(key)
+    if (key === 'normal' && m.normalScale !== undefined) ref.scale = m.normalScale
+    if (key === 'ao' && m.occlusionStrength !== undefined) ref.strength = m.occlusionStrength
+    const dest = key === 'map' || key === 'orm' ? p : out
+    dest[field] = ref
+  }
   return out
 }
 
 // Write a fresh static GLB. Author paths, arbitrary node names, unused
 // buffer ranges, scripts and extra JSON do not enter the output.
-export function encodeModel({ meshes, materials, markers, images = [] }) {
+export function encodeModel({ meshes, materials, markers, images = [], look, terrain }) {
   const chunks = [],
     views = [],
     accessors = []
@@ -47,15 +73,24 @@ export function encodeModel({ meshes, materials, markers, images = [] }) {
     }
     return accessors.push(spec) - 1
   }
-  const nodes = []
-  const parts = meshes.map(({ pos, index, nor, uv, color, material, cut }, mesh) => {
+  const nodes = [],
+    used = new Set()
+  const parts = meshes.map(({ pos, index, nor, uv, uv1, color, material, cut, mode, splat }, mesh) => {
     const attributes = { POSITION: attr(pos, 3, true) }
     if (nor) attributes.NORMAL = attr(nor, 3)
     if (uv) attributes.TEXCOORD_0 = attr(uv, 2)
+    if (uv1) attributes.TEXCOORD_1 = attr(uv1, 2)
     if (color) attributes.COLOR_0 = attr(color, color.length / (pos.length / 3))
     nodes.push({ mesh })
+    const p = { attributes, material }
+    if (mode === 0) p.mode = 0
+    else p.indices = attr(index, 1)
+    if (splat) {
+      writeSplats(splat, p, attr)
+      used.add(splatKey)
+    }
     return {
-      primitives: [{ attributes, material, indices: attr(index, 1) }],
+      primitives: [p],
       ...(cut ? { extras: { kitCut: cut } } : {})
     }
   })
@@ -75,21 +110,40 @@ export function encodeModel({ meshes, materials, markers, images = [] }) {
       extras: { width, height }
     })
   }
+  const samplers = [],
+    textures = images.map((_, source) => ({ source }))
+  function texture(source, settings) {
+    if (!settings) return source
+    const { wrapS, wrapT, magFilter, minFilter } = settings
+    settings = { wrapS, wrapT, magFilter, minFilter }
+    let sampler = samplers.findIndex((s) => JSON.stringify(s) === JSON.stringify(settings))
+    if (sampler < 0) sampler = samplers.push(settings) - 1
+    const i = textures.findIndex((t) => t.source === source && t.sampler === sampler)
+    return i < 0 ? textures.push({ source, sampler }) - 1 : i
+  }
   const doc = {
     asset: { version: '2.0', generator: 'FanMade World Kit' },
     scene: 0,
     scenes: [{ nodes: nodes.map((_, i) => i) }],
     nodes,
     meshes: parts,
-    materials: materials.map(writeMaterial),
+    materials: materials.map((m) => writeMaterial(m, texture, used)),
     accessors,
     bufferViews: views
   }
+  if (look === 'evening' || look === 'night') doc.asset.extras = { kitLight: look }
+  if (terrain) (doc.asset.extras ??= {}).kitGround = 'terrain'
   if (images.length) {
     doc.images = images.map(({ bytes, mimeType }) => ({ bufferView: append(bytes), mimeType }))
-    doc.textures = images.map((_, source) => ({ source }))
+    doc.textures = textures
+    if (samplers.length) doc.samplers = samplers
   }
+  if (used.size) doc.extensionsUsed = [...used]
   doc.buffers = [{ byteLength: size }]
+  return packGLB(doc, chunks, size)
+}
+
+export function packGLB(doc, chunks, size) {
   const json = new TextEncoder().encode(JSON.stringify(doc)),
     len = Math.ceil(json.length / 4) * 4
   requireThat(
@@ -128,8 +182,7 @@ export function exportGLB(assembly) {
     const base = materials.length
     for (const m of part.model.materials) {
       const data = { ...m }
-      for (const key of ['map', 'orm', 'normal', 'emissive', 'ao'])
-        if (m[key] !== undefined) data[key] += images.length
+      for (const key of textureKeys) if (m[key] !== undefined) data[key] += images.length
       materials.push(data)
     }
     images.push(...part.model.images)
@@ -148,5 +201,13 @@ export function exportGLB(assembly) {
     'budget',
     'Too many materials, images or free portals for a single GLB'
   )
-  return encodeModel({ meshes, materials, images, markers })
+  const look = assembly.parts[0].model.look
+  return encodeModel({
+    meshes,
+    materials,
+    images,
+    markers,
+    terrain: assembly.parts.some((p) => p.model.terrain),
+    ...(assembly.parts.every((p) => p.model.look === look) ? { look } : {})
+  })
 }

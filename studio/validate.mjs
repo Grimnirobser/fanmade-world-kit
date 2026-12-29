@@ -2,8 +2,9 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { openProject, saveProject, assemble } from '../src/index.mjs'
 import { field, expect } from './inbox.mjs'
+import { buildDistrict } from './district.mjs'
 
-try {
+function validate() {
   const doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(workerData))
   expect(doc?.consent === true, 'consent')
   const credit = field(doc.credit, 48),
@@ -15,8 +16,33 @@ try {
   if (!scene.ok) parentPort.postMessage({ error: 'geometry', issues: errors.slice(0, 16) })
   else {
     const bytes = saveProject(project)
-    parentPort.postMessage({ title, credit, note, consent: true, bytes }, [bytes.buffer])
+    parentPort.postMessage(
+      { title, credit, note, consent: true, ...(doc.share === true ? { share: true } : {}), bytes },
+      [bytes.buffer]
+    )
   }
+}
+try {
+  if (workerData?.host) {
+    const result = buildDistrict(workerData)
+    parentPort.postMessage(result, [result.bytes.buffer])
+  } else validate()
 } catch (error) {
-  parentPort.postMessage({ error: error.code === 'consent' ? 'consent' : 'invalid' })
+  if (workerData?.host)
+    parentPort.postMessage({
+      error: [
+        'missing',
+        'budget',
+        'project',
+        'extent',
+        'scale',
+        'geometry',
+        'overlap',
+        'seam',
+        'blocked'
+      ].includes(error.code)
+        ? error.code
+        : 'geometry'
+    })
+  else parentPort.postMessage({ error: error.code === 'consent' ? 'consent' : 'invalid' })
 }

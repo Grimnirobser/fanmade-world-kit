@@ -60,7 +60,7 @@ export function localInbox(directory) {
     return bytes
   }
   return {
-    put(actor, { title, credit, note, bytes, consent }) {
+    put(actor, { title, credit, note, bytes, consent, share }) {
       expect(consent === true && !actor.review, 'forbidden', 403)
       const hash = digest(bytes),
         rows = all()
@@ -71,6 +71,7 @@ export function localInbox(directory) {
           r.title === title &&
           r.credit === credit &&
           r.note === note &&
+          (r.share === true) === (share === true) &&
           ['pending', 'accepted'].includes(r.state)
       )
       if (match) {
@@ -90,6 +91,7 @@ export function localInbox(directory) {
         size: bytes.length,
         digest: hash,
         created: Date.now(),
+        ...(share === true ? { share: true } : {}),
         state: 'pending',
         reason: ''
       }

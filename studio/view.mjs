@@ -1,4 +1,7 @@
 import * as T from 'three'
+import { physicalMaps } from '../src/materials.mjs'
+import { scanObject } from './scans.mjs'
+import { backdrop } from './backdrop.mjs'
 import { OrbitControls } from '/vendor/OrbitControls.js'
 import { RoomEnvironment } from '/vendor/RoomEnvironment.js'
 
@@ -14,6 +17,8 @@ function release(group) {
     if (o.geometry) resources.add(o.geometry)
     if (o.material) {
       resources.add(o.material)
+      if (o.material.uniforms?.samples?.value?.isTexture)
+        resources.add(o.material.uniforms.samples.value)
       for (const tex of Object.values(o.material)) if (tex?.isTexture) resources.add(tex)
     }
   })
@@ -34,7 +39,11 @@ function mask(grid, debug) {
     const c = 4 * k
     if (debug) {
       if (!owner[k]) continue
-      const shade = open[k] ? [38, 177, 143, 146] : solids[k] ? [222, 102, 70, 210] : [232, 168, 88, 132]
+      const shade = open[k]
+        ? [38, 177, 143, 146]
+        : solids[k]
+          ? [222, 102, 70, 210]
+          : [232, 168, 88, 132]
       data.data.set(shade, c)
     } else {
       data.data[c + 3] = solids[k] ? 220 : 0
@@ -69,11 +78,49 @@ function mask(grid, debug) {
   }
   return texture
 }
+function floorGeometry(grid, step) {
+  const { w, h, axisX, axisZ } = grid
+  if (grid.elevation) {
+    const nx = Math.ceil(w / 3),
+      nz = Math.ceil(h / 3)
+    const geo = new T.PlaneGeometry(w * step, h * step, nx, nz)
+    const attr = geo.attributes.position
+    for (let j = 0; j <= nz; j++)
+      for (let i = 0; i <= nx; i++) {
+        const elevation =
+          grid.elevation[
+            Math.min(h - 1, Math.floor((h * j) / nz)) * w + Math.min(w - 1, Math.floor((w * i) / nx))
+          ]
+        attr.setZ(j * (nx + 1) + i, Number.isFinite(elevation) ? elevation : 0)
+      }
+    return geo
+  }
+  if (!axisX) return new T.PlaneGeometry(w * step, h * step)
+  // Preserve exactly the same UV/cell mapping as the navigation worker.
+  // Plane vertices are needed only where a cell changes width.
+  const breaks = (axis) => {
+    const indices = [0]
+    for (let i = 1; i + 1 < axis.length; i++)
+      if (Math.abs(axis[i + 1] - 2 * axis[i] + axis[i - 1]) > 1e-6) indices.push(i)
+    return [...indices, axis.length - 1]
+  }
+  const xs = breaks(axisX),
+    zs = breaks(axisZ)
+  const geometry = new T.PlaneGeometry(1, 1, xs.length - 1, zs.length - 1)
+  const { position, uv } = geometry.attributes
+  let k = 0
+  for (const j of zs)
+    for (const i of xs) {
+      position.setXYZ(k, axisX[i], -axisZ[j], 0)
+      uv.setXY(k++, i / w, 1 - j / h)
+    }
+  return geometry
+}
 function floorOverlay(walk, debug) {
   const { grid, step } = walk,
     { w, h, left, top } = grid
   const layer = new T.Mesh(
-    new T.PlaneGeometry(w * step, h * step),
+    floorGeometry(grid, step),
     new T.MeshBasicMaterial({
       map: mask(grid, debug),
       transparent: true,
@@ -83,16 +130,23 @@ function floorOverlay(walk, debug) {
   )
   layer.rotation.x = -pi / 2
   layer.renderOrder = debug ? 2 : 1
-  translate(layer, left + (w * step) / 2, debug ? 0.035 : 0.017, top + (h * step) / 2)
+  translate(
+    layer,
+    grid.axisX ? 0 : left + (w * step) / 2,
+    debug ? 0.035 : 0.017,
+    grid.axisZ ? 0 : top + (h * step) / 2
+  )
   return layer
 }
-function beam(a, b, r, color, y = 0.055) {
+function beam(a, b, r, color, y = 0.055, ground) {
   const dx = b[0] - a[0],
     dz = b[1] - a[1],
     length = Math.hypot(dx, dz)
-  const line = new T.Mesh(new T.BoxGeometry(r, 0.014, length + r * 0.62), color)
-  translate(line, (a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2)
-  line.rotation.y = Math.atan2(dx, dz)
+  const y0 = ground?.(...a) ?? 0,
+    y1 = ground?.(...b) ?? 0
+  const line = new T.Mesh(new T.BoxGeometry(r, 0.014, Math.hypot(length, y1 - y0) + r * 0.62), color)
+  translate(line, (a[0] + b[0]) / 2, y + (y0 + y1) / 2, (a[1] + b[1]) / 2)
+  line.rotation.set(-Math.atan2(y1 - y0, length), Math.atan2(dx, dz), 0, 'YXZ')
   line.renderOrder = 3
   return line
 }
@@ -104,16 +158,17 @@ function pathLayer(scene) {
   if (scene.ok && path.length > 1) {
     for (let i = 1; i < path.length; i++) {
       group.add(
-        beam(path[i - 1], path[i], 0.143, base, 0.052),
-        beam(path[i - 1], path[i], 0.083, color, 0.071)
+        beam(path[i - 1], path[i], 0.143, base, 0.052, scene.walk.groundAt),
+        beam(path[i - 1], path[i], 0.083, color, 0.071, scene.walk.groundAt)
       )
     }
     for (const p of [path[0], path.at(-1)]) {
       const disc = new T.Mesh(new T.CircleGeometry(0.258, 32), base),
         spot = new T.Mesh(new T.CircleGeometry(0.18, 32), color)
       disc.rotation.x = spot.rotation.x = -pi / 2
-      translate(disc, p[0], 0.09, p[1])
-      translate(spot, p[0], 0.104, p[1])
+      const level = scene.walk.groundAt?.(...p) ?? 0
+      translate(disc, p[0], level + 0.09, p[1])
+      translate(spot, p[0], level + 0.104, p[1])
       group.add(spot, disc)
     }
   }
@@ -126,9 +181,10 @@ function pathLayer(scene) {
   const ok = new T.MeshBasicMaterial({ color: 0x13ae86 })
   for (const part of scene.parts)
     for (const marker of part.markers) {
-      const [x, , z, yaw] = marker.frame
+      const [x, floor, z, yaw] = marker.frame
       const match = scene.seams.find(
-        (q) => (q.from === part.id && q.exit === marker.id) || (q.to === part.id && q.entry === marker.id)
+        (q) =>
+          (q.from === part.id && q.exit === marker.id) || (q.to === part.id && q.entry === marker.id)
       )
       const bad =
         (match && !match.ok) ||
@@ -136,20 +192,20 @@ function pathLayer(scene) {
       if (!bad && (!match || match.to === part.id)) continue
       const ring = new T.Mesh(new T.RingGeometry(0.126, 0.207, 24), bad ? error : ok)
       ring.rotation.x = -pi / 2
-      translate(ring, x, 0.122, z)
+      translate(ring, x, floor + 0.122, z)
       group.add(ring)
       if (bad) {
         const half = marker.width / 2,
           h = marker.height
         for (const a of [-1, 1]) {
           const post = new T.Mesh(new T.BoxGeometry(0.068, h, 0.068), error)
-          translate(post, x + a * half * Math.cos(yaw), h / 2, z - a * half * Math.sin(yaw))
+          translate(post, x + a * half * Math.cos(yaw), floor + h / 2, z - a * half * Math.sin(yaw))
           post.renderOrder = 4
           group.add(post)
         }
         const top = new T.Mesh(new T.BoxGeometry(marker.width + 0.07, 0.065, 0.065), error)
         top.rotation.y = yaw
-        translate(top, x, h, z)
+        translate(top, x, floor + h, z)
         top.renderOrder = 4
         group.add(top)
       }
@@ -160,12 +216,14 @@ function pathLayer(scene) {
 async function makeGroup(scene) {
   const group = new T.Group(),
     meshes = [],
-    textures = new Set()
+    textures = new Set(),
+    films = [],
+    scans = []
   try {
     for (const part of scene.parts) {
       const cache = new Map()
-      async function tex(i, srgb) {
-        const k = i + '-' + srgb
+      async function tex(i, srgb, settings, transform, frames, channel = 0) {
+        const k = JSON.stringify([i, srgb, settings, transform, frames, channel])
         if (!cache.has(k)) {
           const { bytes, mimeType, width, height } = part.model.images[i]
           const image = await createImageBitmap(new Blob([bytes], { type: mimeType }), {
@@ -179,9 +237,51 @@ async function makeGroup(scene) {
           }
           const t = new T.Texture(image)
           t.flipY = false
+          t.channel = channel
           t.needsUpdate = true
           t.anisotropy = 4
-          t.wrapS = t.wrapT = T.RepeatWrapping
+          const wraps = {
+            10497: T.RepeatWrapping,
+            33071: T.ClampToEdgeWrapping,
+            33648: T.MirroredRepeatWrapping
+          }
+          const filters = {
+            9728: T.NearestFilter,
+            9729: T.LinearFilter,
+            9984: T.NearestMipmapNearestFilter,
+            9985: T.LinearMipmapNearestFilter,
+            9986: T.NearestMipmapLinearFilter,
+            9987: T.LinearMipmapLinearFilter
+          }
+          t.wrapS = wraps[settings?.wrapS] ?? T.RepeatWrapping
+          t.wrapT = wraps[settings?.wrapT] ?? T.RepeatWrapping
+          if (settings) {
+            t.minFilter = filters[settings.minFilter]
+            t.magFilter = filters[settings.magFilter]
+          }
+          if (transform) {
+            const { offset, scale, rotation } = transform
+            const c = Math.cos(rotation),
+              s = Math.sin(rotation)
+            t.matrixAutoUpdate = false
+            t.matrix.set(
+              c * scale[0],
+              -s * scale[1],
+              offset[0],
+              s * scale[0],
+              c * scale[1],
+              offset[1],
+              0,
+              0,
+              1
+            )
+          }
+          if (frames) {
+            t.repeat.set(1 / frames.columns - 2 / width, 1 / frames.rows - 2 / height)
+            t.minFilter = T.LinearFilter
+            t.generateMipmaps = false
+            films.push({ t, frames, current: -1, width, height })
+          }
           if (srgb) t.colorSpace = T.SRGBColorSpace
           cache.set(k, t)
           textures.add(t)
@@ -193,7 +293,7 @@ async function makeGroup(scene) {
       const ground = (max[0] - min[0]) * (max[2] - min[2])
       let ceiling = 0
       if (!manual)
-        for (const { pos, index } of part.meshes)
+        for (const { pos, index } of part.meshes.filter((g) => g.mode !== 0))
           for (let i = 0; i < index.length; i += 3) {
             const a = index[i] * 3,
               b = index[i + 1] * 3,
@@ -208,22 +308,42 @@ async function makeGroup(scene) {
                     (pos[b + 2] - pos[a + 2]) * (pos[c] - pos[a])
                 ) / 2
           }
-      for (const { pos, index, nor, uv, color, material, cut } of part.meshes) {
+      for (const g of part.meshes) {
+        if (g.mode === 0) {
+          const cloud = scanObject(g, part.model.materials[g.material])
+          scans.push(cloud)
+          group.add(cloud)
+          continue
+        }
+        const { pos, index, nor, uv, color, material, cut } = g
         const geometry = new T.BufferGeometry()
         geometry.setAttribute('position', new T.BufferAttribute(pos, 3))
         geometry.setIndex(new T.BufferAttribute(index, 1))
         if (nor) geometry.setAttribute('normal', new T.BufferAttribute(nor, 3))
         else geometry.computeVertexNormals()
         if (uv) geometry.setAttribute('uv', new T.BufferAttribute(uv, 2))
+        if (g.uv1) geometry.setAttribute('uv1', new T.BufferAttribute(g.uv1, 2))
         if (color)
           geometry.setAttribute('color', new T.BufferAttribute(color, color.length / (pos.length / 3)))
         const m = part.model.materials[material],
           plane = new T.Plane(vec(0, -1, 0), 100000)
-        const mat = new T.MeshStandardMaterial({
+        const Material = m.unlit
+          ? T.MeshBasicMaterial
+          : m.physical
+            ? T.MeshPhysicalMaterial
+            : T.MeshStandardMaterial
+        const mat = new Material({
           color: new T.Color(...m.color.slice(0, 3)),
-          emissive: new T.Color(...m.glow),
-          metalness: m.metal,
-          roughness: m.rough,
+          ...(m.unlit
+            ? { toneMapped: false }
+            : {
+                emissive: new T.Color(...m.glow),
+                emissiveIntensity: m.strength ?? 1,
+                metalness: m.metal,
+                roughness: m.rough,
+                aoMapIntensity: m.occlusionStrength ?? 1,
+                normalScale: new T.Vector2(m.normalScale ?? 1, m.normalScale ?? 1)
+              }),
           side: m.double ? T.DoubleSide : T.FrontSide,
           transparent: m.alphaMode === 'BLEND',
           alphaTest: m.alphaMode === 'MASK' ? m.cutoff : 0,
@@ -232,6 +352,16 @@ async function makeGroup(scene) {
           clippingPlanes: [plane],
           clipShadows: true
         })
+        if (mat.isMeshPhysicalMaterial) {
+          for (const [key, value] of Object.entries(m.physical)) {
+            if (key === 'iridescenceMin') mat.iridescenceThicknessRange[0] = value
+            else if (key === 'iridescenceMax') mat.iridescenceThicknessRange[1] = value
+            else if (key === 'clearcoatNormalScale') mat.clearcoatNormalScale.setScalar(value)
+            else if (mat[key]?.isColor) mat[key].setRGB(...value)
+            else mat[key] = value
+          }
+          if (m.physical.sheenColor || m.sheenColorMap !== undefined) mat.sheen = 1
+        }
         const mesh = new T.Mesh(geometry, mat)
         mesh.castShadow = mesh.receiveShadow = true
         mesh.userData.space = part.id
@@ -242,13 +372,22 @@ async function makeGroup(scene) {
           ['normal', 'normalMap'],
           ['orm', 'roughnessMap'],
           ['emissive', 'emissiveMap'],
-          ['ao', 'aoMap']
+          ['ao', 'aoMap'],
+          ...physicalMaps.map(([, , k]) => [k, k])
         ])
-          if (m[key] !== undefined) mat[slot] = await tex(m[key], key === 'map' || key === 'emissive')
+          if (m[key] !== undefined && (!m.unlit || key === 'map'))
+            mat[slot] = await tex(
+              m[key],
+              ['map', 'emissive', 'specularColorMap', 'sheenColorMap'].includes(key),
+              m.samplers?.[key],
+              m.transforms?.[key],
+              key === 'map' ? m.frames : null,
+              m.channels?.[key]
+            )
         if (mat.roughnessMap) mat.metalnessMap = mat.roughnessMap
       }
     }
-    return { group, meshes }
+    return { group, meshes, films, scans }
   } catch (error) {
     release(group)
     for (const t of textures) {
@@ -299,7 +438,8 @@ export function createView(hooks) {
   sun.shadow.bias = -0.00026
   sun.shadow.normalBias = 0.028
   sun.shadow.radius = 2.8
-  world.add(sun, sun.target, new T.HemisphereLight(0xfffcf4, 0xbdced4, 1.68))
+  const hemisphere = new T.HemisphereLight(0xfffcf4, 0xbdced4, 1.68)
+  world.add(sun, sun.target, hemisphere)
   const fill = new T.DirectionalLight(0xd5ebff, 0.53)
   fill.position.set(1, 2, -4)
   world.add(fill)
@@ -320,10 +460,13 @@ export function createView(hooks) {
   let scene,
     meshes = [],
     labels = [],
+    films = [],
+    scans = [],
     path,
     access,
+    scenery,
     mode = 'orbit',
-    cutaway = true,
+    cutaway = !hooks.surround,
     markers = true
   let focus = null,
     width = 0,
@@ -332,6 +475,49 @@ export function createView(hooks) {
     travel = null,
     freelook = null,
     pressed = null
+  const lighting = [
+    [0xfff2d9, 2.03, 0xfffcf4, 1.68, 0xd5ebff, 0.53, 0xd7e8ee, 0xffffff],
+    [0xffae71, 1.32, 0xffd9ca, 1.22, 0xc5c8ff, 0.52, 0xd79f94, 0xfca281],
+    [0xb6d0ff, 0.59, 0xafc8ff, 0.98, 0xde91ff, 0.67, 0x242648, 0x2a3568]
+  ].map((row) => row.map((q, i) => ([0, 2, 4, 6, 7].includes(i) ? new T.Color(q) : q)))
+  const shade = (part) => (part?.model.look === 'night' ? 2 : part?.model.look === 'evening' ? 1 : 0)
+  function light(value) {
+    const i = value >= 1 ? 1 : 0,
+      a = lighting[i],
+      b = lighting[i + 1],
+      f = value - i
+    for (const [l, k] of [
+      [sun, 0],
+      [hemisphere, 2],
+      [fill, 4]
+    ]) {
+      l.color.lerpColors(a[k], b[k], f)
+      l.intensity = a[k + 1] * (1 - f) + b[k + 1] * f
+    }
+    if (world.background?.isColor) world.background.lerpColors(a[6], b[6], f)
+    if (world.fog) world.fog.color.copy(world.background)
+    if (scenery) scenery.userData.sky.material.color.lerpColors(a[7], b[7], f)
+    world.environmentIntensity = 0.24 - 0.055 * value
+  }
+  function walkLight(id, p) {
+    const current = shade(scene.parts.find((part) => part.id === id))
+    let mix = current,
+      weight = 0
+    for (const seam of scene.seams) {
+      if (seam.from !== id && seam.to !== id) continue
+      const other = shade(
+        scene.parts.find((part) => part.id === (seam.from === id ? seam.to : seam.from))
+      )
+      if (other === current) continue
+      const d = clamp(1 - Math.hypot(p.x - seam.p[0], p.z - seam.p[2]) / 4.2, 0, 1)
+      const f = 0.5 * d * d * (3 - 2 * d)
+      if (f > weight) {
+        weight = f
+        mix = current + (other - current) * f
+      }
+    }
+    light(mix)
+  }
   const keys = new Set(),
     joy = [0, 0]
   const ray = new T.Raycaster()
@@ -347,7 +533,7 @@ export function createView(hooks) {
       plane.constant = 100000
       if (!travel && (cutaway || mode !== 'orbit')) {
         if (cut === 'roof') plane.constant = -100
-        else if (mode === 'access') plane.constant = 0.17
+        else if (mode === 'access') plane.constant = scene.walk.groundAt ? -100 : 0.17
         else if (mode === 'plan') plane.constant = 1.64
         else if (cut) {
           const yaw = part.pose[3] + { north: 0, south: pi, east: -pi / 2, west: pi / 2 }[cut]
@@ -361,6 +547,10 @@ export function createView(hooks) {
     if (path) path.visible = !travel
     if (access) access.visible = !travel && mode === 'access'
     decor.visible = !travel
+    if (scenery) {
+      scenery.visible = !!travel
+      if (travel) scenery.userData.sky.position.copy(player.position)
+    }
   }
   function pinLayout() {
     $('pins').hidden = !markers || !!travel
@@ -405,7 +595,9 @@ export function createView(hooks) {
           ? vec(0.0008, 1, 0)
           : vec(0, 1, 0.0008)
     controls.target.copy(centre)
-    camera.position.copy(dir.normalize().multiplyScalar(240)).add(centre)
+    const distance = Math.max(240, Math.hypot(max[0] - min[0], max[2] - min[2], max[1] - min[1]) * 1.2)
+    camera.far = Math.max(660, distance * 2.5)
+    camera.position.copy(dir.normalize().multiplyScalar(distance)).add(centre)
     camera.zoom = 1
     camera.lookAt(centre)
     camera.updateMatrixWorld()
@@ -454,9 +646,16 @@ export function createView(hooks) {
     release(stage)
     scene = next
     meshes = data.meshes
+    films = data.films
+    scans = data.scans
     access = layer
     path = pathLayer(scene)
     stage.add(data.group, draw, layer, path)
+    if (hooks.surround) {
+      scenery = backdrop(scene)
+      stage.add(scenery)
+      document.querySelector('[data-do="cut"]').setAttribute('aria-pressed', String(cutaway))
+    }
     $('pins').replaceChildren()
     labels = scene.parts.map((p, i) => {
       const { min, max } = p.bounds
@@ -548,7 +747,9 @@ export function createView(hooks) {
         meshes.map((m) => m.mesh),
         false
       )
-      .find((q) => q.object.visible && q.object.material.clippingPlanes[0].distanceToPoint(q.point) >= 0)
+      .find(
+        (q) => q.object.visible && q.object.material.clippingPlanes[0].distanceToPoint(q.point) >= 0
+      )
     if (hit) hooks.select(hit.object.userData.space, hit.point.toArray())
   })
   canvas.addEventListener('pointercancel', () => {
@@ -568,6 +769,7 @@ export function createView(hooks) {
     $('travel').dataset.state = 'closed'
     world.background = null
     world.fog = null
+    light(0)
     hooks.stop(was)
     resize()
     request()
@@ -578,7 +780,7 @@ export function createView(hooks) {
     if (reverse) points.reverse()
     const [[x, z], [a, b]] = points
     controls.enabled = false
-    player.position.set(x, 1.62, z)
+    player.position.set(x, 1.62 + (scene.walk.groundAt?.(x, z) ?? 0), z)
     player.rotation.set(-0.085, Math.atan2(x - a, z - b), 0, 'YXZ')
     document.body.classList.remove('menu')
     $('veil').hidden = true
@@ -601,8 +803,12 @@ export function createView(hooks) {
       visits: [],
       done: false
     }
+    const startId = scene.walk.roomAt(x, z)
+    walkLight(startId, player.position)
     $('travel').dataset.state = auto ? 'walking' : 'free'
+    travel.visits.push(startId)
     hooks.start(travel)
+    hooks.update(travel, startId, player.position)
     resize()
     request()
   }
@@ -708,7 +914,9 @@ export function createView(hooks) {
       }
     } else if (!travel.auto) {
       const forward =
-        +(keys.has('KeyW') || keys.has('ArrowUp')) - +(keys.has('KeyS') || keys.has('ArrowDown')) + joy[1]
+        +(keys.has('KeyW') || keys.has('ArrowUp')) -
+        +(keys.has('KeyS') || keys.has('ArrowDown')) +
+        joy[1]
       const right = +keys.has('KeyD') - +keys.has('KeyA') + joy[0]
       r.y += dt * 2 * (+keys.has('ArrowLeft') - +keys.has('ArrowRight'))
       const speed = (dt * 2.45) / Math.max(1, Math.hypot(forward, right))
@@ -719,7 +927,9 @@ export function createView(hooks) {
         move(p.x, p.z + v)
       }
     }
+    if (scene.walk.groundAt) p.y = 1.62 + scene.walk.groundAt(p.x, p.z)
     const id = scene.walk.roomAt(p.x, p.z)
+    walkLight(id, p)
     if (travel.visits.at(-1) !== id) travel.visits.push(id)
     travel.distance += Math.hypot(p.x - old[0], p.z - old[1])
     travel.frames++
@@ -736,12 +946,25 @@ export function createView(hooks) {
       dt = clamp(elapsed, 0, 0.05)
     previous = now
     if (!document.hidden && scene) {
+      for (const film of films) {
+        const { t, frames, width, height } = film
+        const ix = Math.floor((now * frames.fps) / 1000) % frames.count
+        if (ix !== film.current) {
+          t.offset.set(
+            (ix % frames.columns) / frames.columns + 1 / width,
+            Math.floor(ix / frames.columns) / frames.rows + 1 / height
+          )
+          film.current = ix
+          request()
+        }
+      }
       if (travel) walk(dt, elapsed)
       if (dirty) {
         dirty = false
         clip()
         camera.updateMatrixWorld()
         pinLayout()
+        for (const scan of scans) scan.userData.project?.(travel ? player : camera, renderer)
         renderer.render(world, travel ? player : camera)
       }
     }
@@ -750,6 +973,18 @@ export function createView(hooks) {
   requestAnimationFrame(frame)
   return {
     set,
+    clear() {
+      if (travel) exit()
+      scene = null
+      meshes = []
+      films = []
+      scans = []
+      labels = []
+      scenery = null
+      release(stage)
+      $('pins').replaceChildren()
+      renderer.clear()
+    },
     view,
     fit,
     zoom,
@@ -761,5 +996,58 @@ export function createView(hooks) {
     get walking() {
       return !!travel
     }
+  }
+}
+
+// One short-lived scene on a shared secondary renderer. The editor's
+// project, camera and undo stack do not change while the user decides.
+let previewRenderer
+export async function previewScene(canvas, layout, front = false) {
+  const { group, films, scans } = await makeGroup(layout)
+  try {
+    const webgl = (previewRenderer ??= new T.WebGLRenderer({ antialias: true, alpha: false }))
+    const w = (canvas.width = Math.round(Math.max(220, canvas.clientWidth) * 2))
+    const h = (canvas.height = Math.round(Math.max(124, canvas.clientHeight) * 2))
+    webgl.setSize(w, h, false)
+    webgl.setClearColor(0xdbe4df)
+    const world = new T.Scene()
+    const sun = new T.DirectionalLight(0xffe5bf, 2.4)
+    sun.position.set(3, 7, -4)
+    world.add(group, sun, new T.HemisphereLight(0xfffffa, 0xc4cbd8, 2.1))
+    for (const f of films) f.t.offset.set(1 / f.width, 1 / f.height)
+    const camera = new T.PerspectiveCamera(39, w / h, 0.025, 6000)
+    const box = new T.Box3().setFromObject(group)
+    const center = box.getCenter(vec(0, 0, 0)),
+      size = box.getSize(vec(0, 0, 0))
+    const forward = vec(-0.62, 0.74, -1).normalize()
+    const right = vec(0, 1, 0).cross(forward).normalize(),
+      up = forward.clone().cross(right)
+    let dist = 0.25
+    const tan = Math.tan((camera.fov * Math.PI) / 360)
+    for (const x of [-1, 1])
+      for (const y of [-1, 1])
+        for (const z of [-1, 1]) {
+          const corner = vec((x * size.x) / 2, (y * size.y) / 2, (z * size.z) / 2)
+          dist = Math.max(
+            dist,
+            corner.dot(forward) +
+              (1.07 * Math.max((Math.abs(corner.dot(right)) * h) / w, Math.abs(corner.dot(up)))) / tan
+          )
+        }
+    if (front === 'doorway') {
+      camera.position.set(1.25, 1.58, -4.95)
+      camera.lookAt(0, 1.35, 0)
+    } else if (front) {
+      camera.position.set(0, 1.77, 0.67)
+      camera.lookAt(0, 1.87, 7)
+    } else {
+      camera.position.copy(center).addScaledVector(vec(-0.62, 0.74, -1).normalize(), dist)
+      camera.lookAt(center)
+    }
+    for (const scan of scans) scan.userData.project?.(camera, webgl)
+    webgl.render(world, camera)
+    canvas.getContext('2d').drawImage(webgl.domElement, 0, 0)
+  } finally {
+    release(group)
   }
 }

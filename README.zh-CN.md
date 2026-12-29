@@ -10,17 +10,18 @@
 </div>
 
 <h1 align="center">FanMade World Kit</h1>
-<p align="center"><strong>建一间房，接上别人的走廊，亲自走一遍。</strong></p>
+<p align="center"><strong>把独立创作的场景接入同一个可漫游的世界。</strong></p>
 <p align="center">
   <a href="#快速上手">快速上手</a> ·
+  <a href="./docs/Import.zh-CN.md">导入指南</a> ·
   <a href="#空间模板">空间模板</a> ·
   <a href="./docs/SDK.zh-CN.md">开发接口</a> ·
   <a href="#投稿与审核">投稿与审核</a>
 </p>
 
-FanMade World Kit 是一套在本机运行的 3D 编辑器和 JavaScript SDK。打开示例校园，可以从林荫步道走进教学楼，穿过连廊到达教室。先试走一次，再换上你自己的 GLB 模型。
+FanMade World Kit 是一套本机 3D 编辑器和 JavaScript SDK。把现有场景拖进来，系统会识别地面和入口，检查通行空间，再给出可撤销的接法。示例从校园出发，串起日间市集和霓虹街区。每个作者都可以保留自己的原点、朝向和画风。
 
-<p align="center"><a href="./assets/studio-desktop.jpg">桌面工作台预览</a> · <a href="./assets/studio-touch.jpg">手机界面预览</a></p>
+<p align="center"><a href="./assets/map-zh.jpg">连接全景</a> · <a href="./assets/market-zh.jpg">市集</a> · <a href="./assets/lantern-zh.jpg">霓虹街</a> · <a href="./assets/touch-zh.jpg">手机预览</a></p>
 
 门位对齐了，门后也可能有堵墙。工具会检查门位标记、地板网格和实际通行空间。以双门房间为例，先对齐西门，再看东门还差多少。
 
@@ -45,16 +46,27 @@ FanMade World Kit 是一套在本机运行的 3D 编辑器和 JavaScript SDK。�
 git clone https://github.com/Grimnirobser/fanmade-world-kit.git
 cd fanmade-world-kit
 npm ci
-npm run studio
+npm run example -- --zh
 ```
 
-浏览器会打开 [127.0.0.1:4173](http://127.0.0.1:4173/)。请保留终端窗口。端口被占用时，运行 `npm run studio -- --port=4180`。完成安装后可离线使用。
+浏览器会打开[两个街区的演示](http://127.0.0.1:4173/world?lang=zh)。约 44 米的路线从校园步道经过门厅，穿过市集和长廊，最后进入霓虹街区。演示收件箱在正常退出时清空。按 Control + C 停掉演示，运行 `npm run world -- --zh` 打开[自己的创作台](http://127.0.0.1:4173/?lang=zh)和持久化的本机审核箱。端口冲突时追加 `--port=4180`。安装后可离线使用。
 
 1. 点**自动试走**穿过三个接缝，也可以反向走回来。选**自由漫游**后，用 WASD 或触屏摇杆移动，拖动环视，按 Esc 退出。
-2. 点**加空间**创建模板，或用**导入 GLB**加入自己的静态模型。选择一对空闲入口后，系统自动旋转、平移整个模型，保留原始尺度。
-3. 点房间可调整门位、更换模型或单独导出 GLB。文件没有标记时，先独立摆放，再选**点选门槛**，核对原模型坐标、宽高和朝向。
+2. 点**导入场景**或拖入文件，查看原件预览、识别到的入口和转换提示。直接接入当前工程，或选**以此单独打开**创作独立作品。需要自己建房间时点**加空间**。
+3. 门宽不一致时可以加连接长廊。空间详情里能改门位、切换漫游光线和换模型。没有现成开口时，可选择在副本上开门，或者把作品放到展台上。
 4. **通行**视图用绿色表示可走地面，橙色表示需要留出的空间，红色表示障碍。打开**检查**可查看拼接偏差、可达面积、贴图和网格预算，以及完整试走后的实测帧率。
 5. 点**导出**保存可编辑的 `.worldkit` 工程、合并后的 GLB 或检查报告。关闭页面前请先保存工程。合并后的 GLB 只保留空闲入口。
+
+## 选择导入方式
+
+| 手上的作品 | 接入方式 |
+| --- | --- |
+| GLB、glTF、二进制 FBX、OBJ、STL、PLY、OFF | 选择一个模型和配套文件，也可拖入单场景 ZIP。核对实际尺寸，再看入口和通行结果。 |
+| Three.js 或 Blender 工程 | 在**打开 → 从源工程导出**下载适配器。由作者在自己的工程中导出静态快照。 |
+| 已有 `.worldkit` 工程 | **打开工程**保留独立工程，**导入场景**可以把它接到当前工程，保留内部连接。 |
+| 点云、基础高斯扫描、照片或短片 | 扫描件可做成立体展品。照片和视频片段进入展厅。可走的区域来自展台或展厅的几何。 |
+
+[导入指南](./docs/Import.zh-CN.md)包含格式限制、坡道与台阶、局部街区、保留材质、代码示例和常见失败处理。导入器只读取选中的本地数据。它不会执行陌生源码或从视频自动重建街道。
 
 ## 空间模板
 
@@ -72,6 +84,8 @@ npm run studio
 
 ## 投稿与审核
 
+用 `npm run world -- --zh` 运行带共创区的本机服务。投稿时可另行勾选允许展示。审核者完成试走并通过后，再点**接入本机 World**，选择北门或东门及作品的空闲入口。访客从[共创区](http://127.0.0.1:4173/world?lang=zh)进入。撤回会关闭该作品的全部入口。已下载的副本无法追回。
+
 独立运行时，投稿进入**这台电脑的本机审核箱**。请先核对接收方，填写署名、素材依据和改动，确认有权提交模型与内嵌图片。接收端会重新解析整个工程并复核几何。
 
 - `npm run studio` 会在终端给出一条五分钟内有效的一次性审核链接。在新标签页中打开，请勿转发。只需要作者入口时，运行 `npm start`。
@@ -81,9 +95,14 @@ npm run studio
 
 ## 命令行
 
-几何工具只需要 Node.js。下列命令会创建新文件，遇到同名文件会停止。
+完成 `npm ci` 后，可直接用 Node.js 处理本地文件。下列命令会创建新文件，遇到同名文件会停止。
 
 ```sh
+node examples/build-streets.mjs streets --zh
+node kit.mjs import streets/晴川街巷.glb market.worldkit
+node kit.mjs import streets/灯影街区.glb lantern.worldkit
+node kit.mjs attach market.worldkit lantern.worldkit combined.worldkit --bridge
+node kit.mjs check combined.worldkit
 node kit.mjs starter my-campus
 node kit.mjs join my-campus/layout.json my-campus/joined.worldkit
 node kit.mjs check my-campus/joined.worldkit --json
@@ -128,7 +147,7 @@ node check.mjs examples/studio.json my-room.glb
 如果建模工具在导出时丢失了空节点，也可以按模型中的实际坐标填写 [JSON 入口表](./examples/rotated.json)。检查其他地点时，请换成对应地点的参考模板。
 
 > [!IMPORTANT]
-> 比较两份 JSON 时只核对标记。传入 GLB 后还会检查地板、门洞净空和通行。4 厘米网格是针对平层的近似检查。还需要人工核实实景依据、素材使用权和目标设备效果，再决定是否接收。
+> 比较两份 JSON 时只核对标记。传入 GLB 后还会检查地板、门洞净空和通行。入口和障碍物附近使用 4 厘米网格，连续空地可使用更宽的网格。单层坡地需要启用高程检查。还需要人工核实实景依据、素材使用权和目标设备效果，再决定是否接收。
 
 ## 入口格式
 

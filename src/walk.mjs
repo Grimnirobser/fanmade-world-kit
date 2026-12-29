@@ -1,7 +1,9 @@
 // A level walking surface sampled on a 4 cm grid. Floor coverage is sampled
 // at cell centres. Obstacles conservatively cover every cell they touch.
+import { elevationField, surfaceAt } from './terrain.mjs'
+import { bands, coordinate } from './bands.mjs'
 import { layout, localPoint, worldPoint } from './layout.mjs'
-import { requireThat } from './geometry.mjs'
+import { requireThat, measure } from './geometry.mjs'
 
 const step = 0.04,
   radius = 0.21,
@@ -39,7 +41,20 @@ function inOpening(tri, door) {
   return true
 }
 
-function coordinates({ w, h, left, top }) {
+function coordinates({ w, h, left, top, axisX, axisZ }) {
+  if (axisX) {
+    const coord = (k) => {
+      const i = k % w,
+        j = Math.floor(k / w)
+      return [(axisX[i] + axisX[i + 1]) / 2, (axisZ[j] + axisZ[j + 1]) / 2]
+    }
+    const cell = (x, z) => {
+      const i = Math.floor(coordinate(axisX, x)),
+        j = Math.floor(coordinate(axisZ, z))
+      return i < 0 || j < 0 || i >= w || j >= h ? -1 : j * w + i
+    }
+    return { coord, cell }
+  }
   const coord = (k) => [left + ((k % w) + 0.5) * step, top + (Math.floor(k / w) + 0.5) * step]
   const cell = (x, z) => {
     const i = Math.floor((x - left) / step),
@@ -58,8 +73,18 @@ function raster(scene) {
     parts = scene.parts
   const left = min[0] - step * 8,
     top = min[2] - step * 8
-  const w = Math.ceil((max[0] - min[0]) / step) + 17,
+  let w = Math.ceil((max[0] - min[0]) / step) + 17,
     h = Math.ceil((max[2] - min[2]) / step) + 17
+  const terrain = parts.some((p) => p.model.terrain)
+  requireThat(!terrain || w * h <= maxCells, 'extent', 'Select a smaller region for elevation checks')
+  const wide =
+    w * h > maxCells || w > 3500 || h > 3500
+      ? bands(scene, { left, top, w, h, step, head, stable, maxCells })
+      : {}
+  if (wide.axisX) {
+    w = wide.w
+    h = wide.h
+  }
   requireThat(
     w * h <= maxCells && w <= 3500 && h <= 3500,
     'extent',
@@ -69,11 +94,15 @@ function raster(scene) {
     floors = new Uint16Array(n),
     solids = new Uint8Array(n),
     blocked = new Set()
-  const { cell, coord } = coordinates({ w, h, left, top })
+  const { cell, coord } = coordinates({ w, h, left, top, ...wide })
   let cost = 0
-  function mark(polygon, mask) {
+  function mark(polygon, mask, visitor) {
     if (!polygon.length) return
-    const p = polygon.map(([x, , z]) => [(stable(x) - left) / step, (stable(z) - top) / step])
+    const p = polygon.map(([x, , z]) =>
+      wide.axisX
+        ? [coordinate(wide.axisX, stable(x)), coordinate(wide.axisZ, stable(z))]
+        : [(stable(x) - left) / step, (stable(z) - top) / step]
+    )
     const rows = p.map((v) => v[1])
     const begin = Math.floor(Math.min(...rows)),
       end = Math.floor(Math.max(...rows))
@@ -109,10 +138,14 @@ function raster(scene) {
       for (let i = from; i <= to; i++) {
         const k = j * w + i
         if (mask) floors[k] |= mask
-        else solids[k] = 1
+        else if (!visitor) solids[k] = 1
+        if (visitor) visitor(k, left + (i + 0.5) * step, top + (j + 0.5) * step)
       }
     }
   }
+  const relief = terrain
+    ? elevationField(parts, { n, w, step, head, left, top, mark, solids, clip })
+    : null
   let checks = 0
   const doors = parts.flatMap((part) => part.markers)
   for (const [i, part] of parts.entries()) {
@@ -123,8 +156,38 @@ function raster(scene) {
         r = width * 0.5 + 0.09
       return x >= min[0] - r && x <= max[0] + r && z >= min[2] - r && z <= max[2] + r
     })
-    let floorCount = 0
-    for (const { pos, index, material } of part.meshes) {
+    let floorCount = relief?.floorsByPart.has(i) ? 1 : 0
+    for (const mesh of part.meshes) {
+      const { pos, index, material } = mesh
+      if (mesh.mode === 0) {
+        // A cloud is visual data. Reserve its whole bounding volume, and
+        // never infer a floor from gaps between measured points.
+        const { min: l, max: h } = measure([mesh])
+        if (terrain || (l[1] <= head && h[1] > 0.03))
+          mark(
+            [
+              [l[0], 0, l[2]],
+              [h[0], 0, l[2]],
+              [h[0], 0, h[2]],
+              [l[0], 0, h[2]]
+            ],
+            0
+          )
+        for (const door of nearby) {
+          const [x, , z] = door.frame,
+            r = door.width * 0.5 + 0.09
+          if (
+            l[1] < door.frame[1] + door.height &&
+            h[1] > door.frame[1] + 0.03 &&
+            x >= l[0] - r &&
+            x <= h[0] + r &&
+            z >= l[2] - r &&
+            z <= h[2] + r
+          )
+            blocked.add(door)
+        }
+        continue
+      }
       const vertex = (k) => [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]]
       for (let j = 0; j < index.length; j += 3) {
         const a = vertex(index[j]),
@@ -132,17 +195,22 @@ function raster(scene) {
           c = vertex(index[j + 2])
         const lo = Math.min(a[1], b[1], c[1]),
           hi = Math.max(a[1], b[1], c[1])
-        if (lo >= -0.025 && hi <= 0.025) {
+        if (!terrain && lo >= -0.025 && hi <= 0.025) {
           const area = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
           if (Math.abs(area) > 1e-9 && (area > 0 || part.model.materials[material].double)) {
             mark([a, b, c], 1 << i)
             floorCount++
           }
         }
-        if (hi <= 0.03) continue
+        if (!terrain && hi <= 0.03) continue
         const tri = [a, b, c]
         for (const marker of nearby) {
-          if (lo >= marker.height || blocked.has(marker)) continue
+          if (
+            lo >= marker.height + marker.frame[1] ||
+            hi <= marker.frame[1] + 0.03 ||
+            blocked.has(marker)
+          )
+            continue
           const [x, , z] = marker.frame,
             r = marker.width * 0.5 + 0.09
           if (
@@ -155,7 +223,8 @@ function raster(scene) {
           requireThat(++checks <= 3000000, 'complex', 'Too many portal intersections')
           if (inOpening(tri, marker)) blocked.add(marker)
         }
-        if (lo <= head) mark(clip(clip(tri, 1, 0.03, 1), 1, head, -1), 0)
+        if (terrain) relief.obstacle(tri, lo, hi, part.model.terrain)
+        else if (lo <= head) mark(clip(clip(tri, 1, 0.03, 1), 1, head, -1), 0)
       }
     }
     if (!floorCount) scene.issues.push({ level: 'error', code: 'floor', part: part.id })
@@ -210,7 +279,22 @@ function raster(scene) {
       }
       if (free) open[cell] = 1
     }
-  return { n, w, h, owner, floors, solids, open, coord, cell, left, top, blocked }
+  return {
+    n,
+    w,
+    h,
+    owner,
+    floors,
+    solids,
+    open,
+    coord,
+    cell,
+    left,
+    top,
+    blocked,
+    ...wide,
+    ...(relief ? { elevation: relief.elevation } : {})
+  }
 }
 
 function motion(scene, grid) {
@@ -228,6 +312,7 @@ function motion(scene, grid) {
   function crosses(a, b) {
     if (!open[a] || !open[b]) return false
     if (owner[a] === owner[b]) return true
+    if (grid.elevation && Math.abs(grid.elevation[a] - grid.elevation[b]) > 0.031) return false
     const options = joins.get(pair(owner[a], owner[b]))
     if (!options) return false
     const [x, z] = coord(a),
@@ -245,12 +330,12 @@ function motion(scene, grid) {
       last = cell(u, v)
     if (!open[first] || !open[last]) return false
     if (first === last) return true
-    const dx = (u - x) / step,
-      dz = (v - z) / step,
+    const dx = u - x,
+      dz = v - z,
       sx = Math.sign(dx),
       sz = Math.sign(dz)
-    const startX = (x - grid.left) / step,
-      startZ = (z - grid.top) / step
+    const edgeX = (i) => (grid.axisX ? grid.axisX[i] : grid.left + i * step)
+    const edgeZ = (i) => (grid.axisZ ? grid.axisZ[i] : grid.top + i * step)
     const targetX = last % w,
       targetZ = Math.floor(last / w)
     let col = first % w,
@@ -258,8 +343,8 @@ function motion(scene, grid) {
       at = first
     let budget = Math.abs(col - targetX) + Math.abs(row - targetZ)
     while (at !== last && budget-- > 0) {
-      const tx = col === targetX ? Infinity : (col + (sx > 0 ? 1 : 0) - startX) / dx
-      const tz = row === targetZ ? Infinity : (row + (sz > 0 ? 1 : 0) - startZ) / dz
+      const tx = col === targetX ? Infinity : (edgeX(col + (sx > 0 ? 1 : 0)) - x) / dx
+      const tz = row === targetZ ? Infinity : (edgeZ(row + (sz > 0 ? 1 : 0)) - z) / dz
       let next
       if (Math.abs(tx - tz) < 1e-8) {
         const a = at + sx,
@@ -281,7 +366,12 @@ function motion(scene, grid) {
     }
     return at === last
   }
-  return { crosses, canTravel, roomAt: (x, z) => parts[owner[cell(x, z)] - 1]?.id }
+  return {
+    crosses,
+    canTravel,
+    ...(grid.elevation ? { groundAt: (x, z) => surfaceAt(grid, x, z, step) } : {}),
+    roomAt: (x, z) => parts[owner[cell(x, z)] - 1]?.id
+  }
 }
 
 // Transfer only data from a worker. Both environments use identical
@@ -289,19 +379,25 @@ function motion(scene, grid) {
 export function hydrateScene(scene) {
   const { grid } = scene.walk
   Object.assign(grid, coordinates(grid))
-  const { roomAt, canTravel } = motion(scene, grid)
-  Object.assign(scene.walk, { roomAt, canTravel })
+  const { roomAt, canTravel, groundAt } = motion(scene, grid)
+  Object.assign(scene.walk, { roomAt, canTravel, ...(groundAt ? { groundAt } : {}) })
   return scene
 }
 
 function plan(scene, grid) {
   const { w, n, open, owner, cell, coord, floors, solids, blocked } = grid
   const { parts, seams } = scene
-  const { crosses, canTravel, roomAt } = motion(scene, grid)
+  const { crosses, canTravel, roomAt, groundAt } = motion(scene, grid)
   const issue = (code, part, portal) => scene.issues.push({ level: 'error', code, part, portal })
   const walkable = parts.map(() => []),
     landings = []
   for (let k = 0; k < n; k++) if (open[k]) walkable[owner[k] - 1].push(k)
+  function cellArea(k) {
+    if (!grid.axisX) return step * step
+    const i = k % w,
+      j = Math.floor(k / w)
+    return (grid.axisX[i + 1] - grid.axisX[i]) * (grid.axisZ[j + 1] - grid.axisZ[j])
+  }
   const targets = parts.map((part, i) => {
     const { min, max } = part.bounds,
       available = walkable[i]
@@ -316,7 +412,9 @@ function plan(scene, grid) {
         nearest = k
       }
     }
-    part.area = available.length * step * step
+    part.area = grid.axisX
+      ? available.reduce((sum, k) => sum + cellArea(k), 0)
+      : available.length * step * step
     if (part.area < 1) issue('area', part.id)
     for (const marker of part.markers) {
       const { id, frame, width, height } = marker
@@ -330,14 +428,22 @@ function plan(scene, grid) {
       for (let j = 1; j < 27; j++)
         for (const lateral of [-0.1, 0, 0.1]) {
           const k = at(j * 0.03, lateral)
-          if (!(floors[k] & (1 << i))) missing = true
+          if (
+            !(floors[k] & (1 << i)) ||
+            (grid.elevation && j === 1 && Math.abs(grid.elevation[k] - frame[1]) > 0.037)
+          )
+            missing = true
           if (solids[k] || (j > 11 && !open[k])) solid = true
         }
       if (solid) issue('blocked', part.id, id)
       if (missing) issue('landing', part.id, id)
-      if (floors[at(-0.25)] & (1 << i)) issue('interior', part.id, id)
+      const interior = floors[at(-0.25)] & (1 << i)
+      if (interior) issue('interior', part.id, id)
       const k = at(0.72)
-      if (open[k]) landings.push({ k, part: part.id, id, linked: marker.linked })
+      // A blocked or floating marker cannot be the root of a connectivity
+      // search. It may be in an enclosed pocket behind the facade.
+      if (!solid && !missing && !interior && open[k])
+        landings.push({ k, part: part.id, id, linked: marker.linked })
     }
     return nearest
   })
@@ -381,9 +487,19 @@ function plan(scene, grid) {
   const route = []
   let area = 0
   if (start >= 0) {
-    area = search(start) * step * step
+    const reachable = search(start)
+    area = grid.axisX
+      ? queue.subarray(0, reachable).reduce((sum, k) => sum + cellArea(k), 0)
+      : reachable * step * step
     for (const { k, part, id } of landings) if (prev[k] === -1) issue('disconnected', part, id)
-    for (const [i, k] of targets.entries()) if (k >= 0 && prev[k] === -1) issue('partition', parts[i].id)
+    for (const [i, k] of targets.entries())
+      if (k >= 0 && prev[k] === -1) issue('partition', parts[i].id)
+    if (grid.elevation)
+      for (const [i, part] of parts.entries())
+        if (part.model.terrain) {
+          const unseen = walkable[i].reduce((n, k) => n + (prev[k] === -1), 0)
+          if (unseen * step * step > 1 && unseen > walkable[i].length * 0.22) issue('partial', part.id)
+        }
     const stops = parts.length === 1 ? [targets[0], landings.at(-1)?.k ?? start] : targets
     let here = start
     route.push(coord(start))
@@ -424,8 +540,21 @@ function plan(scene, grid) {
     length,
     canTravel,
     spawn: route[0],
+    ...(groundAt ? { groundAt } : {}),
     roomAt,
-    grid: { open, owner, coord, cell, w, h: grid.h, left: grid.left, top: grid.top, solids }
+    grid: {
+      open,
+      owner,
+      coord,
+      cell,
+      w,
+      h: grid.h,
+      left: grid.left,
+      top: grid.top,
+      solids,
+      ...(grid.elevation ? { elevation: grid.elevation } : {}),
+      ...(grid.axisX ? { axisX: grid.axisX, axisZ: grid.axisZ } : {})
+    }
   }
 }
 

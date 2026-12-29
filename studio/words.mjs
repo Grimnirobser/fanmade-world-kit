@@ -24,11 +24,57 @@ const words = {
   pause: ['暂停或继续', 'Pause or resume'],
   inbox: ['我的投稿', 'My submissions'],
   review: ['审核队列', 'Review queue'],
-  drop: ['松开以导入文件', 'Drop a GLB or project'],
+  drop: ['松开以导入文件', 'Drop a scene or media'],
   help: ['帮助', 'Help'],
   close: ['关闭', 'Close'],
   add: ['加空间', 'Add space'],
-  import: ['导入 GLB', 'Import GLB'],
+  import: ['导入场景', 'Import scene'],
+  'auto-north': ['北侧通道', 'North opening'],
+  'auto-south': ['南侧通道', 'South opening'],
+  'auto-west': ['西侧通道', 'West opening'],
+  'auto-east': ['东侧通道', 'East opening'],
+  entry: ['入口', 'Entrance'],
+  unshared: ['作者尚未授权展示。', 'The author has not granted display permission.'],
+  external: [
+    '只使用选中的本地文件，请将联网素材改为本地相对路径。',
+    'Choose only local files. Replace remote links with relative paths.'
+  ],
+  fbx: [
+    '请使用二进制 FBX 和本地贴图，也可以从建模工具导出 GLB。',
+    'Use binary FBX with local images, or export a GLB from your modelling tool.'
+  ],
+  archive: [
+    '请选择只含一个场景的普通未加密 ZIP。',
+    'Choose a standard ZIP with one scene and no password.'
+  ],
+  compression: [
+    '压缩的网格无效，请重新导出。',
+    'Compressed geometry could not be decoded. Re-export the model.'
+  ],
+  batch: [
+    '未能接通全部作品。请单独检查这份作品的入口、通行和资源余量。',
+    'Could not connect all works. Check this scene’s openings, walking path and resource use.'
+  ],
+  bundle: [
+    '选一个模型和配套文件，或单选一张图、一段视频。',
+    'Select one model with its files, or one photo or video.'
+  ],
+  resources: [
+    '缺少配套文件，请同时选择模型、材质、贴图和二进制数据。',
+    'Include the model, materials, images and binary buffers together.'
+  ],
+  points: [
+    '仅包含点。请导出有面的模型，或用图像做展示。',
+    'Points only. Export mesh faces or use an image exhibit.'
+  ],
+  media: [
+    '无法读取画面。请检查时段，或换成本机可播放的文件。',
+    'Check the timestamp or choose a locally decodable file.'
+  ],
+  axis: ['已有门位，请先在源工程校正朝上方向。', 'Reorient the source before adding upright markers.'],
+  day: ['日间', 'Day'],
+  evening: ['黄昏', 'Dusk'],
+  night: ['夜间', 'Night'],
   north: ['北门', 'North'],
   south: ['南门', 'South'],
   west: ['西门', 'West'],
@@ -74,6 +120,10 @@ const words = {
   overlap: ['两处地板占据同一位置，请换一对入口。', 'Floors overlap. Try different doorways.'],
   island: ['尚未连入起点所在的区域。', 'Not connected to the first space.'],
   disconnected: ['入口之间没有可走的路线。', 'No walkable route between doors.'],
+  partial: [
+    '当前只能到达部分地面。检查断差、台阶和隔墙。',
+    'Only part of this surface is reachable. Check drops, steps and barriers.'
+  ],
   partition: ['内部通道被分隔，中心区域不可达。', 'The central area is cut off from the entrance.'],
   route: ['无可用路线。', 'No usable route.'],
   missing: ['连接引用了不存在的门位。', 'A connection refers to a missing doorway.'],
@@ -101,8 +151,8 @@ const words = {
   buffer: ['模型缺少内嵌缓冲区。', 'Missing embedded geometry buffer.'],
   empty: ['没有三角网格，只有标记不能试走。', 'No triangles found. Markers alone cannot be walked.'],
   unsupported: [
-    '请烘焙为内嵌贴图的静态 GLB，移除外链、动画和扩展。',
-    'Use static GLB with embedded textures. Remove external files, animation and extensions.'
+    '请烘焙为带贴图的静态模型。骨骼、形变和未识别的扩展需要先在源工程处理。',
+    'Bake skins, morphs and unsupported extensions to a static mesh with textures.'
   ],
   geometry: ['模型或通行检查失败。', 'Geometry or walk check failed.'],
   budget: [

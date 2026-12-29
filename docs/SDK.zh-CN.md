@@ -55,12 +55,34 @@ if (result.ok) writeFileSync('pair.glb', exportGLB(result), { flag: 'wx' })
 
 ## 文件与范围
 
-- **静态 GLB** 支持一个场景、三角网格、基础金属度与粗糙度材质、顶点色、第一组 UV、内嵌 PNG 或 JPEG。暂不支持外链、动画、骨骼、压缩几何、稀疏数据或 glTF 扩展。工作台将节点变换烘焙到网格，导出时重新组织数据。请保留原工程，以便恢复原层级、元数据和自定义材质设置。
+- **模型** 见[输入支持与转换](./Import.zh-CN.md)。底层 `decodeModel` 只读独立的静态 GLB。用于作者导入的 `await ingestFiles(files)` 还会处理配套数据、解压及静态转换。保留源文件和自己的交互实现。
 - **可编辑工程** 按 UTF-8 JSON 写入，格式为 `world-kit/1`，包括 title、parts 和 links。每个 part 有 id、name 和以 base64 编码的 glb。每条 link 包含 from、exit、to 和 entry。位置及通行情况由接收端重新计算。
 - **文件连接表** 使用 `world-layout/1`，每个 part 用 file 指定同目录下的本地 GLB 文件名。运行 `node kit.mjs join examples/campus/layout.json campus.worldkit`，再到浏览器打开生成的工程。
-- **容量** 每个工程最多 12 个空间、64 条连接、96 个入口、30 万个三角面、55 万个顶点、384 个网格批次、24 张图片。图片总计最多 16 × 1024² 像素，单边最多 4096。单个 GLB 不超过 24 MiB，其中 JSON 数据块不超过 1 MiB。工程文件含 base64 编码，最多 48 MiB。工程可以保存，但合并后仍有可能超出单个 GLB 的大小或入口数量限制。
-- **通行** 采用 4 厘米网格、21 厘米身体半径和 2.02 米站立净高。门洞净宽至少 70 厘米。网格最多 150 万格，每轴不超过 3500 格。更大区域请分片处理。当前仅支持平层。楼梯、斜坡、动态门扇、跨楼层和可穿过的玻璃等需要额外的碰撞规则。
+- **容量** 每个工程最多 12 个空间、64 条连接、96 个入口、30 万个三角面、55 万个顶点、其中扫描点最多 25 万个、384 个网格批次、24 张图片。图片总计最多 16 × 1024² 像素，单边最多 4096。单个 GLB 不超过 24 MiB，其中 JSON 数据块不超过 1 MiB。工程文件含 base64 编码，最多 48 MiB。工程可以保存，但合并后仍有可能超出单个 GLB 的大小或入口数量限制。
+- **通行** 入口和障碍物附近使用 4 厘米网格，身体半径 21 厘米，站立净高 2.02 米，净宽至少 70 厘米。网格上限为 150 万格，每轴不超过 3500 格。稀疏平地用 `grid.axisX`、`grid.axisZ` 储存非均匀边界。用 `cell` 和 `coord` 做坐标换算。高程模式下用 `walk.groundAt(x,z)` 取地面高度，路线长度仍为水平路程。
 - **画面** 自动提示帮助定位过重的场景或缺少贴图的模型。示例使用顶点色，不要求每个物件都有贴图。请实际检查尺度、光照、遮挡和目标设备表现。帧率只代表刚完成的本机试走。
+
+## 从现有作品接入
+
+把示例保存到仓库根目录运行。先执行 `node examples/build-streets.mjs demo-source`，保持生成的英文文件名。输入文件用 `{ name, data }` 表示，data 为 Uint8Array 或 ArrayBuffer。所有配套文件都需要显式传入。
+
+```js
+import { readFileSync } from 'node:fs'
+import { ingestFiles, suggestJoin, sampleProject, assemble } from './src/index.mjs'
+
+const name = 'Willow Market.glb'
+const guest = await ingestFiles([{ name, data: readFileSync('demo-source/' + name) }])
+if (!guest.project || !guest.info.ready) throw Error(JSON.stringify(guest.info))
+const result = suggestJoin(sampleProject(), guest.project, { source: 'hall/north' })
+if (!result.project) throw Error(result.reason)
+const scene = assemble(result.project)
+console.log(result.choice, scene.ok, scene.walk.length)
+```
+
+- `importScene(files, options)` 同步读取无需解压的模型，`ingestFiles` 增加 ZIP、FBX 和压缩几何。传入 `{ up: 'Z', scale: 0.01 }` 将 Z 朝上的厘米制模型换算为米。单位先转换，区域中心和开门尺寸按米填写。
+- `info.ok` 表示作品内部通行通过，`info.ready` 还要求存在可用的空闲入口。超出地面范围时可能返回 `project: null`。请向作者展示 `info.errors` 和 `info.notices`。实际接入还需再验宿主。
+- `inferEntrances(part)` 只返回候选标记。用 `withMarkers` 写入副本。`suggestJoin` 尝试接法并逐次检查。可选 `source` 和 `target` 都用 `空间编号/门编号`。结果里的 `choice.bridge` 是独立长廊的长度，0 表示直接相接。明确指定 `joinProjects(host, guest, choice)` 时，请另行 `assemble` 检查。
+- `mode` 可以是 `auto`、`original`、`repair`、`doorway`、`exhibit` 或 `district`。后四种会替换标记、开门、缩放展示或裁剪区域。先预览，再由作者确认。高程单独用 `terrain: true`。用 `space.model.look` 选择 `day`、`evening` 或 `night`。`world-kit/1` 保存各空间光线。
 
 ## 审核端适配
 
@@ -79,12 +101,23 @@ if (result.ok) writeFileSync('pair.glb', exportGLB(result), { flag: 'wx' })
 
 服务仅面向可信的本机使用环境。开放公网还需要正式账号、隔离转换、素材权利审查、滥用防护和存储政策。分享前核对内嵌图片并移除敏感元数据。
 
+## 对接本机 World
+
+使用 `serveStudio({ world: true, dir })` 可以启用单进程示例。该示例的操作记录保存在收件箱目录内。生产对接时由宿主自己提供 `serveStudio({ inbox, world, receiverName, port })`。参考[示例存储](../studio/local-world.mjs)和[接入校验](../studio/gateway.mjs)。
+
+- `world.host` 是可信的宿主工程字节。`world.slots` 是最多六个 `{ slot, exit, label, cn }`，每个出口只能绑定一次。出口用 `part-id/marker-id`。`world.catalog()` 只提供当前授权且开放的入口、版本和标题。`world.back?.()` 可返回宿主的本机地址。嵌入仅允许显式配置的回环来源。
+- `put` 的可选 `share` 只有布尔值 true 才允许本机展示。旧收据默认为未授权。重试去重必须包含授权状态。展示副本不包含投稿说明和署名。请在提交之前确认是否需要在作品画面内署名。
+- 收件箱增加 `mounts(actor)`、`mountHistory(actor, slot)`、`mount(actor, { slot, revision, id, entry })`。它们只接受审核员。未使用入口从 0 开始，写入时比较版本。清空时 id 和 entry 都为 null。切换需要重新验证作品和授权。撤回应当令所有相关入口失效并推进版本。
+- `resolveMount(slot, revision)` 仅限服务内部，返回当前入口、标题、版本、门位与校验过的字节。不能直接暴露给访客。生成访问副本前会重做拼接，之后再次检查当前版本。访客从 `/world` 进入。
+
 ## 复测
 
 ```sh
 npm ci
 npm test
 npm run check:editor
+npm run check:import
+npm run check:import -- --touch
 npm run check:studio
 npm run check:editor -- --touch
 npm run check:studio -- --touch

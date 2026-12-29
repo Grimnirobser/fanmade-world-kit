@@ -71,10 +71,12 @@ export function projectStats(project) {
     ids.add(part.id)
     for (const k of ['triangles', 'vertices', 'draws', 'textures', 'pixels'])
       totals[k] += part.model.stats[k]
+    if (part.model.stats.points) totals.points = (totals.points ?? 0) + part.model.stats.points
     totals.markers += part.model.markers.length
   }
   requireThat(
-    totals.vertices <= budgets.vertices &&
+    (totals.points ?? 0) <= budgets.points &&
+      totals.vertices <= budgets.vertices &&
       totals.triangles <= budgets.triangles &&
       totals.draws <= budgets.draws &&
       totals.pixels <= budgets.pixels &&
@@ -111,7 +113,7 @@ function toBase64(data) {
     list.push(btoa(String.fromCharCode(...data.subarray(i, i + 24576))))
   return list.join('')
 }
-function fromBase64(raw) {
+export function fromBase64(raw) {
   requireThat(
     typeof raw === 'string' &&
       raw.length <= (budgets.file * 4) / 3 &&
@@ -168,4 +170,19 @@ export function openProject(bytes) {
   const project = { format, title: doc.title, parts, links: doc.links }
   projectStats(project)
   return project
+}
+
+export function createProject(title, first) {
+  const project = { format: 'world-kit/1', title, parts: [first], links: [] }
+  projectStats(project)
+  return project
+}
+
+export function available(project) {
+  const taken = new Set(project.links.flatMap((e) => [e.from + '/' + e.exit, e.to + '/' + e.entry]))
+  return project.parts.flatMap((part) =>
+    part.model.markers
+      .filter((d) => !taken.has(part.id + '/' + d.id))
+      .map((door) => ({ part: part.id, door }))
+  )
 }

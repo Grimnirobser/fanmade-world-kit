@@ -9,7 +9,7 @@ function vec(value, n) {
   }
   return value
 }
-function transform(node) {
+export function transform(node) {
   if (node.matrix !== undefined) {
     if (['rotation', 'translation', 'scale'].some((k) => k in node)) fail('Mixed node transforms')
     const m = vec(node.matrix, 16)
@@ -37,15 +37,17 @@ function transform(node) {
     1
   ]
 }
-function compose(a, b) {
+export function compose(a, b) {
   return b.map((_, i) => {
     const row = i % 4,
       col = i - row
-    return a[row] * b[col] + a[row + 4] * b[col + 1] + a[row + 8] * b[col + 2] + a[row + 12] * b[col + 3]
+    return (
+      a[row] * b[col] + a[row + 4] * b[col + 1] + a[row + 8] * b[col + 2] + a[row + 12] * b[col + 3]
+    )
   })
 }
 
-export function unpack(input) {
+export function unpack(input, { source = false } = {}) {
   const bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : input
   if (!(bytes instanceof Uint8Array) || bytes.length < 24 || bytes.length > 24 * 1024 ** 2)
     fail('Expected a GLB up to 24 MiB')
@@ -66,10 +68,8 @@ export function unpack(input) {
     !Array.isArray(doc.nodes) ||
     doc.nodes.length > 2048 ||
     !Array.isArray(doc.scenes) ||
-    doc.scenes.length !== 1 ||
-    (doc.scene ?? 0) !== 0 ||
-    !Array.isArray(doc.scenes[0]?.nodes) ||
-    doc.animations?.length
+    !Array.isArray(doc.scenes[doc.scene ?? 0]?.nodes) ||
+    (!source && (doc.scenes.length !== 1 || (doc.scene ?? 0) !== 0 || doc.animations?.length))
   )
     fail('Expected one static scene')
   const end = 20 + len

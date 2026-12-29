@@ -22,7 +22,7 @@ function join(parent, enter) {
 export function roomFloor(model) {
   if (model.markers.length) return model.markers[0].frame[1]
   const surfaces = new Map()
-  for (const { pos, index } of model.meshes)
+  for (const { pos, index } of model.meshes.filter((g) => g.mode !== 0))
     for (let j = 0; j < index.length; j += 3) {
       const a = index[j] * 3,
         b = index[j + 1] * 3,
@@ -45,7 +45,8 @@ export function layout(project) {
     poses = new Map(),
     issues = [],
     seams = []
-  const issue = (code, part, portal, value) => issues.push({ level: 'error', code, part, portal, value })
+  const issue = (code, part, portal, value) =>
+    issues.push({ level: 'error', code, part, portal, value })
   const find = (part, id) => byID.get(part).model.markers.find((m) => m.id === id)
   for (const link of project.links) {
     const { from, to, exit, entry } = link
@@ -72,7 +73,9 @@ export function layout(project) {
     // A whole project may be exported in another author's coordinate system.
     // Anchor the first component to a stable marker rather than its source
     // axes. This also keeps the clearance grid invariant under a global turn.
-    const anchor = part.model.markers.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0]
+    const anchor = part.model.markers
+      .slice()
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0]
     if (!loose && anchor) poses.set(part.id, join([0, 0, 0, Math.PI], anchor.frame))
     else
       poses.set(part.id, [
@@ -107,9 +110,11 @@ export function layout(project) {
       frame: worldPoint(pose, m.frame),
       linked: used.has(part.id + '/' + m.id)
     }))
-    for (const marker of markers)
-      if (Math.abs(marker.frame[1]) > limits.vertical + 1e-7)
-        issue('level', part.id, marker.id, Math.abs(marker.frame[1]))
+    const floor = project.parts.some((p) => p.model.terrain) ? (markers[0]?.frame[1] ?? 0) : 0
+    if (!part.model.terrain)
+      for (const marker of markers)
+        if (Math.abs(marker.frame[1] - floor) > limits.vertical + 1e-7)
+          issue('level', part.id, marker.id, Math.abs(marker.frame[1] - floor))
     if (!markers.length) issue('markers', part.id)
     return { ...part, pose, meshes, markers, bounds: measure(meshes) }
   })

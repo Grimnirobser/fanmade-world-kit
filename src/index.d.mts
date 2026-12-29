@@ -28,6 +28,7 @@ export interface Issue {
   value?: number
 }
 export interface Totals {
+  points?: number
   triangles: number
   vertices: number
   draws: number
@@ -38,16 +39,48 @@ export interface Bounds extends Totals {
   min: Vec3
   max: Vec3
 }
+export interface GaussianData {
+  dc: Float32Array
+  rotation: Float32Array
+  scale: Float32Array
+  opacity: Float32Array
+  colorSpace: 'srgb_rec709_display' | 'lin_rec709_display'
+}
+export type Lighting = 'day' | 'evening' | 'night'
+export type PhysicalMap =
+  | 'clearcoatMap'
+  | 'clearcoatRoughnessMap'
+  | 'clearcoatNormalMap'
+  | 'transmissionMap'
+  | 'thicknessMap'
+  | 'specularIntensityMap'
+  | 'specularColorMap'
+  | 'sheenColorMap'
+  | 'sheenRoughnessMap'
+  | 'iridescenceMap'
+  | 'iridescenceThicknessMap'
+export type TextureRole = 'map' | 'normal' | 'orm' | 'emissive' | 'ao' | PhysicalMap
+export interface Frames {
+  columns: number
+  rows: number
+  count: number
+  fps: number
+}
 export interface Mesh {
+  mode?: 0
+  splat?: GaussianData
   pos: Float32Array
   nor?: Float32Array
   uv?: Float32Array
+  uv1?: Float32Array
   color?: Float32Array
   index: Uint32Array
   material: number
   cut?: 'north' | 'south' | 'west' | 'east' | 'roof'
 }
-export interface Material {
+export interface Material extends Partial<Record<PhysicalMap, number>> {
+  physical?: Record<string, number | Vec3>
+  channels?: Partial<Record<TextureRole, 0 | 1>>
   color: [number, number, number, number]
   glow: Vec3
   rough: number
@@ -55,6 +88,15 @@ export interface Material {
   double: boolean
   alphaMode: 'OPAQUE' | 'MASK' | 'BLEND'
   cutoff: number
+  unlit?: boolean
+  strength?: number
+  frames?: Frames
+  normalScale?: number
+  occlusionStrength?: number
+  samplers?: Partial<
+    Record<TextureRole, { wrapS: number; wrapT: number; magFilter: number; minFilter: number }>
+  >
+  transforms?: Partial<Record<TextureRole, { offset: Point; scale: Point; rotation: number }>>
   map?: number
   orm?: number
   normal?: number
@@ -68,6 +110,10 @@ export interface EmbeddedImage {
   mimeType: 'image/png' | 'image/jpeg'
 }
 export interface Model {
+  look?: Lighting
+  terrain?: boolean
+  missingMaterial?: boolean
+  higherBands?: boolean
   meshes: Mesh[]
   materials: Material[]
   markers: Marker[]
@@ -114,6 +160,9 @@ export interface WalkGrid {
   h: number
   left: number
   top: number
+  elevation?: Float32Array
+  axisX?: Float64Array
+  axisZ?: Float64Array
   coord(index: number): Point
   cell(x: number, z: number): number
 }
@@ -126,6 +175,7 @@ export interface Walk {
   spawn?: Point
   route: Point[]
   grid: WalkGrid
+  groundAt?(x: number, z: number): number
   roomAt(x: number, z: number): string | undefined
   canTravel(a: Point, b: Point): boolean
 }
@@ -143,7 +193,16 @@ export class KitError extends Error {
 export const templates: Readonly<Record<Kind, { size: Point; min: Point; cn: string; label: string }>>
 export const budgets: Readonly<
   Record<
-    'file' | 'triangles' | 'vertices' | 'draws' | 'images' | 'pixels' | 'markers' | 'parts' | 'project',
+    | 'file'
+    | 'triangles'
+    | 'points'
+    | 'vertices'
+    | 'draws'
+    | 'images'
+    | 'pixels'
+    | 'markers'
+    | 'parts'
+    | 'project',
     number
   >
 >
@@ -184,3 +243,97 @@ export function summary(scene: Assembly): Pick<Assembly, 'ok' | 'stats' | 'issue
   spaces: { id: string; name: string; pose: Frame; markers: Placement['markers']; area: number }[]
   walk: { length: number; area: number; waypoints: Point[] }
 }
+
+export interface LocalFile {
+  name: string
+  data: Source
+}
+export interface Screen {
+  name: string
+  bytes: Uint8Array
+  mimeType: 'image/jpeg' | 'image/png'
+  frames?: Frames
+}
+export interface OpeningOptions {
+  width?: number
+  height?: number
+}
+export interface CutOptions extends OpeningOptions {
+  side?: 'north' | 'south' | 'east' | 'west'
+  offset?: number
+  depth?: number
+}
+export interface ImportOptions extends CutOptions {
+  zh?: boolean
+  id?: string
+  name?: string
+  mode?: 'auto' | 'original' | 'repair' | 'exhibit' | 'district' | 'doorway'
+  up?: 'X' | 'Y' | 'Z'
+  scale?: number
+  size?: number
+  center?: Point
+  terrain?: boolean
+  media?: Screen
+}
+export interface ImportInfo {
+  files?: number
+  connections?: Pair[]
+  format: string
+  mode: 'original' | 'screen' | 'project' | 'district' | 'exhibit' | 'cloud' | 'doorway'
+  notices: string[]
+  ready: boolean
+  ok: boolean
+  errors: (Partial<Issue> & { code: string })[]
+  original?: Bounds
+  stats?: Totals & { markers: number }
+  frame?: Frame
+  detected?: number
+  size?: number
+  area?: number
+  length?: number
+  factor?: number
+  scale: number
+  sourceScale?: number
+  up: 'X' | 'Y' | 'Z'
+}
+export type ImportResult = { project: Project | null; info: ImportInfo }
+export interface Pair extends Link {
+  bridge?: number
+  zh?: boolean
+}
+export interface JoinOptions {
+  preferred?: string
+  source?: string
+  target?: string
+  mode?: 'auto' | 'direct' | 'bridge'
+  zh?: boolean
+}
+export type Suggestion =
+  | { project: Project; choice: Pair & { bridge: number; rank: number }; reason?: never }
+  | { project: null; reason: string; choice?: never }
+
+export function unzipScene(input: Source): Promise<LocalFile[]>
+export function importScene(files: LocalFile[], options?: ImportOptions): ImportResult
+export function ingestFiles(files: LocalFile[], options?: ImportOptions): Promise<ImportResult>
+export function compactModel(model: Model): Model
+export function convertAxes(part: Space, scale?: number, up?: 'X' | 'Y' | 'Z'): Space
+export function inferEntrances(part: Space, options?: OpeningOptions): Marker[]
+export function floorFrame(
+  model: Model
+): { area: number; width: number; depth: number; frame: Frame } | undefined
+export function exhibit(part: Space): { part: Space; scale: number }
+export function screenRoom(id: string, name: string, media: Omit<Screen, 'name'>): Space
+export function district(
+  part: Space,
+  options?: { size?: number; center?: Point }
+): { part: Space; frame: Frame; size: number }
+export function doorway(part: Space, options?: CutOptions): { part: Space; frame: Frame }
+export function promenade(
+  id: string,
+  name: string,
+  a: Pick<Marker, 'width' | 'height'>,
+  b: Pick<Marker, 'width' | 'height'>,
+  length?: number
+): Space
+export function joinProjects(host: Project, guest: Project, connection: Pair): Project
+export function suggestJoin(host: Project, guest: Project, options?: JoinOptions): Suggestion

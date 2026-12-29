@@ -10,17 +10,18 @@
 </div>
 
 <h1 align="center">FanMade World Kit</h1>
-<p align="center"><strong>Build a room. Join it to a hallway. Walk through the result.</strong></p>
+<p align="center"><strong>Connect independently built scenes into one walkable world.</strong></p>
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="./docs/Import.md">Import guide</a> ·
   <a href="#templates">Templates</a> ·
   <a href="./docs/SDK.md">SDK</a> ·
   <a href="#review">Review</a>
 </p>
 
-FanMade World Kit is a local 3D editor and JavaScript SDK for building connected spaces. The included campus takes you from a tree-lined path through a teaching block and gallery into a classroom. Try the walk, then swap in your own GLB.
+FanMade World Kit is a local 3D editor and JavaScript SDK. Drop in a scene to find entrances, check walkable surfaces and try a connection you can undo. The demo joins a sunlit market and a neon street to a campus. Each author can keep their own origin, orientation and visual style.
 
-<p align="center"><a href="./assets/studio-desktop.jpg">Desktop preview</a> · <a href="./assets/studio-touch.jpg">Phone preview</a></p>
+<p align="center"><a href="./assets/map-en.jpg">Layout</a> · <a href="./assets/market-en.jpg">Market</a> · <a href="./assets/lantern-en.jpg">Lantern Lane</a> · <a href="./assets/touch-en.jpg">Phone preview</a></p>
 
 A door can line up in a drawing and still lead straight into a wall. The kit checks doorway markers, floor triangles and walking clearance. For example, if the west door matches, does the east door still land in the right place?
 
@@ -45,16 +46,27 @@ Use Node.js 20+ and a WebGL 2 browser. The studio loads its renderer from the lo
 git clone https://github.com/Grimnirobser/fanmade-world-kit.git
 cd fanmade-world-kit
 npm ci
-npm run studio
+npm run example
 ```
 
-The editor opens at [127.0.0.1:4173](http://127.0.0.1:4173/). Keep the terminal running. If the port is in use, run `npm run studio -- --port=4180`. After installation the example works offline.
+The [two-street demo](http://127.0.0.1:4173/world) starts a guided walk of about 44 metres. Visit the market, turn back through the hall, then cross the arcade into Lantern Lane. The demo removes its temporary inbox on shutdown. Stop it with Control + C. Run `npm run world` to open [your own editor](http://127.0.0.1:4173/) with a persistent local inbox. To change ports use `npm run world -- --port=4180`. Both commands work offline after installation.
 
 1. **Test walk** crosses three connected doorways. Try **Walk back** in the opposite direction. In **Explore**, use WASD or the touch stick to move and drag to look. Press Escape to leave.
-2. **Add space** creates a template. **Import GLB** accepts your own static model. Select a pair of free doorways to place it. The editor rotates and translates the whole model without scaling it.
-3. Select a room to adjust its markers, replace the model or download a GLB. For an unmarked file, stage it and choose **Pick threshold**. Confirm the coordinates, dimensions and direction in the model’s own frame.
+2. Choose **Import scene** or drop files to see the model, detected entrances and conversion notes. Connect to the current project or select **Open as a separate project**. Use **Add space** to build from a template.
+3. Add an arcade when door sizes differ. Select a space to edit its entrances, set walk lighting or replace its model. For a sealed room, preview a cut on a copy or display it on a plinth.
 4. In **Access**, green is walkable, amber is clearance and red indicates obstacles. Open **Checks** for placement errors, reachable area, texture and mesh budgets, and the measured frame rate of a completed test walk.
 5. **Export** saves an editable `.worldkit` file, a merged GLB or an inspection report. Save a project before closing the tab. A merged GLB keeps free markers only.
+
+## Choose an input
+
+| What you have | What to do |
+| --- | --- |
+| GLB, glTF, binary FBX, OBJ, STL, PLY, OFF | Select one model with its local dependencies or drop a ZIP with one scene. Check dimensions and entrances. |
+| A Three.js or Blender project | Choose **Open → Export from your project** to download an adapter. Capture a static snapshot in your own trusted project. |
+| An existing `.worldkit` | **Open project** keeps it separate. **Import scene** connects the whole project with its internal links intact. |
+| A point cloud, Gaussian scan, photo or clip | Walk around a 3D scan exhibit, or visit a gallery with a photo or short clip. The plinth or gallery provides the walking surface. |
+
+The [import guide](./docs/Import.md) covers file limits, ramps, district selection, materials, code and recovery. The importer reads local data. It does not run submitted scripts or reconstruct a walkable street from a video.
 
 ## Templates
 
@@ -72,6 +84,8 @@ The [four-space layout](./examples/campus/layout.json) describes the starting ca
 
 ## Review
 
+Run `npm run world` to enable community entrances. An author can opt in to display when submitting. After a test walk and approval, the reviewer chooses **Connect to local World**, a host gate and a free entrance. Visitors can [walk through the local district](http://127.0.0.1:4173/world). Withdrawal closes every entrance to that work. It cannot revoke downloaded copies.
+
 The standalone editor submits to the **local inbox on this computer**. Check the receiver, provide a credit and source note, and confirm that you may share the model and its embedded images. The receiver reconstructs and checks the submitted project again.
 
 - `npm run studio` prints a private, single-use review link valid for five minutes. Open it in a second tab. Keep the link private. For an author-only session run `npm start` instead.
@@ -81,9 +95,14 @@ The standalone editor submits to the **local inbox on this computer**. Check the
 
 ## Command line
 
-The geometry tools work with Node.js alone. These commands create new outputs and refuse to overwrite existing files.
+After `npm ci`, use Node.js to process local files. These commands create new outputs and refuse to overwrite existing files.
 
 ```sh
+node examples/build-streets.mjs streets
+node kit.mjs import "streets/Willow Market.glb" market.worldkit
+node kit.mjs import "streets/Lantern Lane.glb" lantern.worldkit
+node kit.mjs attach market.worldkit lantern.worldkit combined.worldkit --bridge
+node kit.mjs check combined.worldkit
 node kit.mjs starter my-campus
 node kit.mjs join my-campus/layout.json my-campus/joined.worldkit
 node kit.mjs check my-campus/joined.worldkit --json
@@ -128,7 +147,7 @@ node check.mjs examples/studio.json my-room.glb
 If your editor drops empty nodes, supply a [JSON table](./examples/rotated.json) with the measured doorway frames in your model’s coordinates. For a different space, use its own reference file.
 
 > [!IMPORTANT]
-> A JSON comparison checks only markers. With a GLB the command also checks the floor, door clearances and reachability. The 4 cm grid is an approximation for a single level. A pass cannot establish photographic accuracy, permission to reuse a model or suitability for every device. Inspect the scene in person before accepting it.
+> A JSON comparison checks only markers. With a GLB the command also checks the floor, door clearances and reachability. The grid uses 4 cm cells near obstacles and doors, with wider cells across open ground. Enable terrain mode for a single elevation surface. A pass cannot establish photographic accuracy, permission to reuse a model or suitability for every device. Inspect the scene in person before accepting it.
 
 ## Doorway format
 

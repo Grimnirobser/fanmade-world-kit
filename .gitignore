@@ -34,3 +34,22 @@ work/
 !examples/campus/class.glb
 !assets/studio-desktop.jpg
 !assets/studio-touch.jpg
+
+# The built-in example uses these eight fictional scene previews.
+!assets/market-zh.jpg
+!assets/lantern-zh.jpg
+!assets/touch-zh.jpg
+!assets/map-zh.jpg
+!assets/market-en.jpg
+!assets/lantern-en.jpg
+!assets/touch-en.jpg
+!assets/map-en.jpg
+*.splat
+*.ply
+*.off
+*.stl
+*.mtl
+*.webm
+*.zip
+__pycache__/
+*.pyc

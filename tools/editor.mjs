@@ -83,7 +83,9 @@ async function choose(action, name, contents) {
 try {
   await page.goto(service.origin)
   await ready()
-  for (const width of mobile ? [320, 360, 390] : [1440, 1024, 901, 871, 870, 680, 480, 390, 320, 1440]) {
+  for (const width of mobile
+    ? [320, 360, 390]
+    : [1440, 1024, 901, 871, 870, 680, 480, 390, 320, 1440]) {
     await page.setViewportSize({ width, height: mobile ? 844 : 920 })
     const extents = await page.evaluate(() => [
       document.querySelector('header').scrollWidth - innerWidth,
@@ -163,6 +165,11 @@ try {
   const unmarked = encodeModel({ ...q, markers: [] })
   await rail()
   await choose('import', 'Workshop.glb', unmarked)
+  // Keep the manual repair path covered even when an opening was detected.
+  if (await page.locator('[data-do=rawImport]').count()) {
+    await click('rawImport')
+    await ready()
+  }
   await page.selectOption('[name=placement]', 'only')
   await confirm()
   if (await page.locator('#confirm').isVisible()) await confirm()

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import {
   templates,
   templateGLB,
@@ -12,11 +12,15 @@ import {
   assemble,
   summary,
   exportGLB,
-  budgets
+  budgets,
+  ingestFiles,
+  suggestJoin
 } from './src/index.mjs'
 
 const help = [
   'node kit.mjs starter <new-folder>',
+  'node kit.mjs import <scene> <new.worldkit> [selected files...] [--scale=1] [--up=Y] [--terrain] [--mode=auto|original|repair|district|exhibit|doorway] [--size=24] [--center=x,z]',
+  'node kit.mjs attach <host.worldkit> <guest.worldkit> <new.worldkit> [--bridge] [--source=part/door] [--target=part/door]',
   'node kit.mjs create <walk|building|hall|passage|class> <new.glb>',
   'node kit.mjs check <space.glb|project.worldkit> [--json]',
   'node kit.mjs join <layout.json> <new.worldkit>',
@@ -79,14 +83,76 @@ function report(scene, json = false) {
       ].join('  ')
     )
     for (const i of scene.issues)
-      console.log([i.level, i.code, i.part, i.portal, i.value].filter((x) => x !== undefined).join('  '))
+      console.log(
+        [i.level, i.code, i.part, i.portal, i.value].filter((x) => x !== undefined).join('  ')
+      )
   }
   if (!scene.ok) process.exitCode = 1
 }
 const [task, a, b, ...rest] = process.argv.slice(2)
 try {
   if (!task || task === '--help') console.log(help)
-  else if (rest.length || !a) throw Error(help)
+  else if (task === 'import' && a && b) {
+    const options = {}
+    const paths = [a]
+    for (const arg of rest) {
+      if (arg === '--terrain') options.terrain = true
+      else if (!arg.startsWith('--')) paths.push(arg)
+      else {
+        const [k, v] = arg.slice(2).split('=')
+        if (
+          ![
+            'up',
+            'mode',
+            'scale',
+            'center',
+            'size',
+            'side',
+            'offset',
+            'width',
+            'height',
+            'depth'
+          ].includes(k) ||
+          !v
+        )
+          throw Error(help)
+        options[k] =
+          k === 'center'
+            ? v.split(',').map(Number)
+            : ['scale', 'size', 'offset', 'width', 'height', 'depth'].includes(k)
+              ? Number(v)
+              : v
+      }
+    }
+    if (paths.length > 65) throw Error('Choose at most 65 files')
+    let limit = budgets.project
+    const files = paths.map((p) => {
+      const data = read(p, limit)
+      limit -= data.length
+      return { name: basename(p), data }
+    })
+    const { project, info } = await ingestFiles(files, options)
+    console.log(JSON.stringify(info))
+    if (!project) throw Error('Select an explicit region or an exhibit to continue')
+    const scene = assemble(project)
+    report(scene)
+    if (scene.ok) write(b, saveProject(project))
+  } else if (task === 'attach' && a && b && rest.length) {
+    const [out, ...flags] = rest
+    const options = {}
+    for (const flag of flags) {
+      if (flag === '--bridge') options.mode = 'bridge'
+      else if (/^--(source|target)=.+/.test(flag)) options[flag.slice(2, 8)] = flag.slice(9)
+      else throw Error(help)
+    }
+    const { project, reason, choice } = suggestJoin(checkInput(a), checkInput(b), options)
+    if (!project) throw Error('No verified connection: ' + reason)
+    console.log(JSON.stringify(choice))
+    const bytes = saveProject(project)
+    const scene = assemble(openProject(bytes))
+    report(scene)
+    if (scene.ok) write(out, bytes)
+  } else if (rest.length || !a) throw Error(help)
   else if (task === 'starter' && !b) starter(a)
   else if (task === 'create' && Object.hasOwn(templates, a) && b) write(b, templateGLB(a))
   else if (task === 'check' && (!b || b === '--json')) report(assemble(checkInput(a)), !!b)

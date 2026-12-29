@@ -1,7 +1,7 @@
 {
   "name": "fanmade-world-kit",
   "private": true,
-  "description": "Build, join, walk and review modular 3D spaces with local GLB tools.",
+  "description": "Import existing 3D scenes, connect walkable spaces and review them in a local world.",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -12,12 +12,16 @@
     "template": "node examples/build-studio.mjs",
     "start": "node studio/server.mjs",
     "studio": "node studio/server.mjs --open --review",
+    "example": "node studio/server.mjs --demo --open --review",
+    "world": "node studio/server.mjs --world --open --review",
     "review": "node studio/server.mjs --review",
     "kit": "node kit.mjs",
     "check:studio": "node tools/browser.mjs",
+    "check:import": "node tools/import.mjs",
     "check:editor": "node tools/editor.mjs"
   },
   "dependencies": {
+    "draco3dgltf": "1.5.7",
     "three": "0.180.0"
   },
   "exports": {
@@ -25,7 +29,11 @@
       "types": "./src/index.d.mts",
       "import": "./src/index.mjs"
     },
-    "./studio": "./studio/server.mjs"
+    "./studio": "./studio/server.mjs",
+    "./three": {
+      "types": "./src/capture.d.mts",
+      "import": "./src/capture.mjs"
+    }
   },
   "devDependencies": {
     "playwright-core": "1.55.0"

@@ -1,4 +1,5 @@
 import {
+  layout,
   summary,
   withMarkers,
   addSpace,
@@ -11,7 +12,8 @@ import {
   checkOpenings
 } from '../src/index.mjs'
 import { hydrateScene } from '../src/walk.mjs'
-import { createView } from './view.mjs'
+import { createView, previewScene } from './view.mjs'
+import { formats, mediaKind, prepareMedia } from './media.mjs'
 import { say, t, zh, explain, changeLanguage } from './words.mjs'
 
 const $ = (id) => document.getElementById(id)
@@ -100,7 +102,10 @@ function work(data) {
     }
     w.onmessage = ({ data }) => {
       stop()
-      if (data.error) reject({ code: data.error, message: data.message })
+      if (data.error && Number.isInteger(data.fileIndex)) {
+        const n = data.fileIndex + 1
+        reject(new Error(say('第 ' + n + ' 份文件 · ', 'File ' + n + ' · ') + t(data.error)))
+      } else if (data.error) reject({ code: data.error, message: data.message })
       else done(data.result)
     }
     w.onerror = () => {
@@ -208,7 +213,9 @@ function labels() {
   $('language').textContent = t('lang')
   $('history').lastElementChild.textContent = t(session.review ? 'review' : 'inbox')
   $('submit').lastElementChild.textContent =
-    session.review && activeReview ? say('复核投稿', 'Inspect') : t(session.review ? 'review' : 'submit')
+    session.review && activeReview
+      ? say('复核投稿', 'Inspect')
+      : t(session.review ? 'review' : 'submit')
   $('scene').setAttribute(
     'aria-label',
     say('三维模型，拖动旋转，滚轮缩放', '3D model. Drag to orbit and scroll to zoom.')
@@ -355,7 +362,12 @@ function drawRail() {
       line(say('可达面积', 'Reachable area'), num(scene.walk.area) + ' m²') +
       line(say('路线长度', 'Test route'), metres(scene.walk.length)) +
       line(say('碰撞半径', 'Body radius'), scene.walk.radius + ' m') +
-      line(say('网格精度', 'Grid size'), scene.walk.step * 100 + ' cm') +
+      line(
+        scene.walk.grid.axisX
+          ? say('入口与障碍物网格', 'Grid near entrances and obstacles')
+          : say('网格精度', 'Grid size'),
+        scene.walk.step * 100 + ' cm'
+      ) +
       rule
     output +=
       '<h3>' +
@@ -395,7 +407,8 @@ function remember(stack, q) {
       0
     )
   let total = stack.reduce((n, p) => n + bytes(p), 0)
-  while (stack.length > 1 && (stack.length > 10 || total > 64 * 1024 ** 2)) total -= bytes(stack.shift())
+  while (stack.length > 1 && (stack.length > 10 || total > 64 * 1024 ** 2))
+    total -= bytes(stack.shift())
 }
 let lastFPS = null
 async function load(data, opts = {}) {
@@ -447,7 +460,8 @@ const hooks = {
   },
   arrive(state) {
     lastFPS = Math.round(state.frames / Math.max(0.01, state.wallTime))
-    if (activeReview && scene.parts.every((p) => state.visits.includes(p.id))) activeReview.walked = true
+    if (activeReview && scene.parts.every((p) => state.visits.includes(p.id)))
+      activeReview.walked = true
     $('walkHint').textContent = say('路线已走通 · 可反向试走', 'Route complete · Reverse to return')
     $('travel').lastElementChild.innerHTML = icon('swap')
   },
@@ -479,6 +493,8 @@ async function start() {
   await busy(() => load({ action: 'sample', zh }, { history: 'clear', clean: true }))
   if (session.failed) fail(session.failed)
   else if (session.review) await busy(inbox)
+  else if (session.demo)
+    show(say('演示模式 · 请在关闭前保存自己的工程', 'Demo mode · Save a copy before closing'))
 }
 document.body.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-do]')
@@ -561,6 +577,7 @@ function warnReplace(title, callback) {
 }
 function askFile(accept, fn) {
   readFile = fn
+  $('file').multiple = accept === formats
   $('file').accept = accept
   $('file').value = ''
   $('file').click()
@@ -662,6 +679,444 @@ function choosePlacement(incoming) {
     }
   )
 }
+
+async function intake(list) {
+  if (!list.length) return
+  if (list.length === 1 && /\.(?:blend|js|mjs|html?|tsx?|jsx|unity|uasset)$/i.test(list[0].name))
+    return sourceGuide()
+  const media = list.length === 1 && mediaKind(list[0])
+  let files = []
+  if (!media) {
+    if (list.length > 65 || list.reduce((s, f) => s + f.size, 0) > 48 * 1024 ** 2)
+      throw { code: 'size' }
+    for (const f of list)
+      files.push({ name: f.webkitRelativePath || f.name, data: new Uint8Array(await f.arrayBuffer()) })
+  }
+  const guestID = newId('guest')
+  const opts = { id: guestID, mode: 'auto', scale: 1, up: 'Y' }
+  if (media)
+    opts.media = await prepareMedia(list[0], 0, (n, total) => {
+      $('busy').textContent = say('提取画面 ', 'Sampling frames ') + n + ' / ' + total
+    })
+  async function inspectSource() {
+    const { project: guest, info } = await work({
+      action: 'intake',
+      project,
+      id: selected,
+      zh,
+      data: { files, options: opts }
+    })
+    const { choice, mode, stats, format, notices } = info
+    const screen = mode === 'screen',
+      solo = mode !== 'project'
+    const warning = []
+    const notes = {
+      terrain: say(
+        '按实际高程检查单层地面。楼层重叠时请分层导入。',
+        'Checking a single surface at its actual elevation. Import stacked levels separately.'
+      ),
+      higherBands: say(
+        '仅保留基础色，随视角变化的高阶颜色未带入。',
+        'Uses the base colour only. Higher-order view dependence is omitted.'
+      ),
+      gaussian: say('高斯扫描没有碰撞面。', 'Gaussian scans have no collision surfaces.'),
+      cloud: say('点云没有地板和墙面。', 'A point cloud has no floor or walls.'),
+      cut: say(
+        '仅在副本开门，切口内的墙面和其他物体会一起移除。请检查门框和室内。',
+        'Only this copy is trimmed. Inspect the frame and all objects intersecting the opening.'
+      ),
+      batched: say('同材质合批', 'Batched by material'),
+      missingMaterial: say(
+        '有表面缺少材质，已用默认材质预览。请核对源工程。',
+        'Some surfaces have no material. Check the fallback colours.'
+      ),
+      units: say('源文件的单位待核对。', 'Verify the source units.'),
+      defaultScene: say('只保留默认场景。', 'Only the default scene is included.'),
+      restPose: say(
+        '使用默认姿势，动画不会播放。',
+        'Uses the default pose. Animation tracks are omitted.'
+      ),
+      lights: say(
+        '源灯光将由漫游光线代替。需要原效果时请先烘焙。',
+        'Host lighting replaces scene lights. Bake them to preserve the look.'
+      ),
+      camera: say('使用世界相机。', 'Uses the world camera.'),
+      materialApprox: say(
+        '部分材质需要烘焙，请核对画面。',
+        'Some materials need baking. Check the preview.'
+      ),
+      lines: say('只读入有面的物体，线和点未保留。', 'Only polygon faces are included.'),
+      film: say(
+        '在展厅循环播放选段，最多 8 秒、每秒约 6 帧，无声。可走动的区域是展厅。',
+        'The gallery loops up to 8 silent seconds at about 6 fps. You can walk around the gallery.'
+      ),
+      image: say('照片将装入可漫游的展厅。', 'The photo hangs in a walkable gallery.'),
+      exhibit:
+        say('以原尺寸的 ', 'Displayed at ') +
+        num(info.factor * 100) +
+        '%' +
+        say(' 做成展品，可以绕行。', ' of the original size on a plinth.'),
+      district: say(
+        '仅导入选定区域，边缘几何会被截断。',
+        'Only the selected region is imported. Edges are cut.'
+      ),
+      oversize: say(
+        '范围超限。请核对单位，也可以框选街区或作为展品。',
+        'Check the units, select a smaller district or display a scale model.'
+      ),
+      newMarkers: say('原入口将由重新检测的通道替换。', 'New openings replace the original markers.'),
+      noDoors: say(
+        '未找到可用入口。可先单独打开补门，或用展台展示。',
+        'No usable entrance. Open alone to mark a door, or use a plinth.'
+      )
+    }
+    for (const n of notices) if (n !== 'batched' && notes[n]) warning.push(notes[n])
+    if (guest && !info.ok) {
+      const issue =
+        info.errors.find((i) => i.code === 'partial') ?? info.errors.find((i) => i.code !== 'markers')
+      if (issue) warning.unshift(t(issue.code))
+    }
+    if (info.ready && !choice)
+      warning.push(
+        say(
+          '当前工程还没有通过验证的接法。可单独打开，或换一个入口。',
+          'No verified fit in this project. Open separately or try another entrance.'
+        )
+      )
+    const source = info.original
+    let summaryText = stats
+      ? num(stats.triangles) +
+        say(' 面', ' triangles') +
+        ' · ' +
+        num(stats.textures) +
+        say(' 张贴图', ' textures')
+      : ''
+    if (stats && !stats.textures) summaryText = num(stats.triangles) + say(' 面', ' triangles')
+    if (stats?.points) summaryText = num(stats.points) + say(' 个扫描点', ' scan points')
+    if (info.files)
+      summaryText =
+        num(info.files) +
+        say(' 份作品 · ', ' works · ') +
+        guest.links.length +
+        say(' 处连接 · ', ' links · ') +
+        metres(info.length)
+    if (info.detected)
+      summaryText += ' · ' + say('识别到 ', 'Found ') + info.detected + say(' 个入口', ' entrances')
+    const placements = []
+    if (choice)
+      placements.push(
+        option(
+          'suggested',
+          say('接入 ', 'Connect to ') +
+            name(choice.from) +
+            ' · ' +
+            t(choice.exit) +
+            (choice.bridge ? say('，经长廊', ' via arcade') : '')
+        )
+      )
+    if (info.ready && available(project).length)
+      placements.push(option('custom', say('自选入口与连接方式…', 'Choose entrances and connection…')))
+    if (guest) {
+      placements.push(option('only', say('以此单独打开', 'Open as a separate project'), !choice))
+      if (solo) placements.push(option('separate', say('放入当前工程，稍后补门', 'Stage unconnected')))
+    }
+    const controls = []
+    if (!media && solo) {
+      if (mode !== 'cloud' && opts.mode !== 'exhibit')
+        controls.push(btn('exhibitMode', say('做成展品', 'Use plinth'), 'smallbtn'))
+      if (
+        mode !== 'cloud' &&
+        (info.errors?.length || opts.mode === 'district' || source?.max[0] - source?.min[0] > 20)
+      )
+        controls.push(btn('regionMode', say('框选街区', 'Select district'), 'smallbtn'))
+      if (opts.mode !== 'auto' || opts.scale !== 1 || opts.up !== 'Y')
+        controls.push(btn('resetImport', say('重新读取原件', 'Reset source'), 'smallbtn'))
+      else if (info.detected)
+        controls.push(btn('rawImport', say('保留原门位', 'Use original markers'), 'smallbtn'))
+      if (guest && (!info.ready || mode === 'doorway') && mode !== 'district')
+        controls.push(btn('cutMode', say('在副本开门', 'Cut an opening in a copy'), 'smallbtn'))
+      if (guest && !info.ok && opts.mode !== 'repair' && mode !== 'district')
+        controls.push(btn('findDoors', say('重新找入口', 'Scan openings'), 'smallbtn'))
+      if (mode !== 'cloud' && mode !== 'exhibit' && mode !== 'doorway')
+        controls.push(
+          btn(
+            'groundMode',
+            opts.terrain ? say('平面检查', 'Level check') : say('坡道与台阶', 'Ramps and steps'),
+            'smallbtn'
+          )
+        )
+      controls.push(btn('axes', say('单位与朝向', 'Units and axes'), 'smallbtn'))
+    }
+    if (media === 'film' && opts.media.duration > 8)
+      controls.push(btn('chooseTime', say('更改起点', 'Change start'), 'smallbtn'))
+    if (guest && solo) {
+      staged = guest.parts[0]
+      controls.push(btn('saveIncoming', say('保存 GLB', 'Save GLB'), 'smallbtn', '', 'save'))
+    }
+    if (guest && solo && (!media || !screen)) {
+      const { min, max } = guest.parts[0].model.stats
+      const d = max.map((p, i) => p - min[i])
+      if (Math.max(...d) < 0.1 || d[1] > 80)
+        warning.push(say('请检查模型尺寸与朝上方向。', 'Check the dimensions and up axis.'))
+    }
+    const pass = info.ready
+    const headline = info.files
+      ? say('组合预览', 'Joined preview')
+      : mode === 'cloud'
+        ? say('扫描展品', 'Scan exhibit')
+        : mode === 'screen'
+          ? say('展厅', 'Gallery')
+          : mode === 'exhibit'
+            ? say('展品', 'Exhibit')
+            : mode === 'district'
+              ? say('局部街区', 'District')
+              : format.toUpperCase()
+    modal(
+      guest?.title ?? say('选择导入范围', 'Choose import range'),
+      (guest
+        ? '<canvas id="incomingView" aria-label="' +
+          esc(say('模型预览', 'Model preview')) +
+          '"></canvas>'
+        : '') +
+        line(
+          headline,
+          pass ? say('可通行', 'Walkable') : say('需要处理', 'Needs attention'),
+          pass ? 'good' : 'warn'
+        ) +
+        (summaryText ? '<p class="intakeMeta">' + esc(summaryText) + '</p>' : '') +
+        (warning.length ? '<p class="intakeNotes">' + esc(warning.join(' ')) + '</p>' : '') +
+        (guest ? select(say('放置方式', 'Placement'), 'placement', placements.join('')) : '') +
+        '<div class="intakeLinks">' +
+        controls.join('') +
+        '</div>',
+      choice ? say('接入工程', 'Connect') : say('继续', 'Continue'),
+      guest
+        ? async (data) => {
+            if (data.placement === 'only')
+              return warnReplace(t('open'), () => runProject(guest, { history: 'clear' }))
+            if (data.placement === 'separate') return runProject(addSpace(project, guest.parts[0]))
+            if (data.placement === 'custom') return positionGuest()
+            await applyJoin({
+              source: choice.from + '/' + choice.exit,
+              target: choice.to + '/' + choice.entry,
+              mode: choice.bridge ? 'bridge' : 'direct'
+            })
+          }
+        : null
+    )
+    const destination = $('form').elements.namedItem('placement')
+    if (destination)
+      destination.onchange = () => {
+        $('confirm').textContent =
+          destination.value === 'suggested'
+            ? say('接入工程', 'Connect')
+            : destination.value === 'only'
+              ? say('单独打开', 'Open alone')
+              : say('继续', 'Continue')
+      }
+    function change(action, callback) {
+      const el = $('form').querySelector('[data-do="' + action + '"]')
+      if (el)
+        el.onclick = (e) => {
+          e.stopPropagation()
+          if (!pending) busy(callback)
+        }
+    }
+    change('groundMode', async () => {
+      opts.terrain = !opts.terrain
+      await inspectSource()
+    })
+    change('axes', () => {
+      modal(
+        say('单位与朝向', 'Units and axes'),
+        select(
+          say('原始单位', 'Source units'),
+          'scale',
+          [
+            [1, say('米', 'Metres')],
+            [0.01, say('厘米', 'Centimetres')],
+            [0.001, say('毫米', 'Millimetres')],
+            [0.3048, say('英尺', 'Feet')],
+            [0.0254, say('英寸', 'Inches')]
+          ]
+            .map(([n, k]) => option(n, k, opts.scale === n))
+            .join('')
+        ) +
+          select(
+            say('朝上方向', 'Up axis'),
+            'up',
+            ['Y', 'Z', 'X'].map((a) => option(a, '+' + a, opts.up === a)).join('')
+          ) +
+          (source
+            ? para(
+                say('原始跨度 ', 'Source spans ') +
+                  source.min.map((n, i) => num(source.max[i] - n)).join(' × ')
+              )
+            : ''),
+        say('更新预览', 'Update preview'),
+        async (data) => {
+          Object.assign(opts, { scale: +data.scale, up: data.up, center: undefined, mode: 'auto' })
+          await inspectSource()
+        }
+      )
+    })
+    change('cutMode', () => {
+      modal(
+        say('在副本开门', 'Cut an opening in a copy'),
+        para(
+          say(
+            '以主地面边缘为准，移除门框内的网格并替换原入口标记。原文件不变。',
+            'Trim intersecting faces at the edge of the main floor and replace markers on a copy. The original file is untouched.'
+          )
+        ) +
+          '<div class="fieldgrid">' +
+          select(
+            say('朝向', 'Side'),
+            'side',
+            ['north', 'south', 'east', 'west'].map((k) => option(k, t(k), opts.side === k)).join('')
+          ) +
+          dim(say('横移（米）', 'Offset (m)'), 'offset', opts.offset ?? 0, -50, 50) +
+          dim(say('门宽（米）', 'Width (m)'), 'width', opts.width ?? 1.4, 0.75, 4) +
+          dim(say('门高（米）', 'Height (m)'), 'height', opts.height ?? 2.35, 2.05, 4.5) +
+          '</div>' +
+          dim(say('切入深度（米）', 'Cut depth (m)'), 'depth', opts.depth ?? 0.45, 0.1, 1.2),
+        say('预览开口', 'Preview opening'),
+        async (d) => {
+          Object.assign(opts, {
+            mode: 'doorway',
+            side: d.side,
+            offset: +d.offset,
+            depth: +d.depth,
+            width: +d.width,
+            height: +d.height
+          })
+          await inspectSource()
+        }
+      )
+    })
+    change('regionMode', () => {
+      const orig = info.original
+      const middle = (i) => ((orig.min[i] + orig.max[i]) / 2) * opts.scale
+      modal(
+        say('框选街区', 'Select district'),
+        para(
+          say(
+            '按地面主方向选取正方形，坐标和边长均以米计。',
+            'Select a square along the floor axes, in metres.'
+          )
+        ) +
+          '<div class="fieldgrid">' +
+          dim(
+            'X',
+            'x',
+            +(opts.center?.[0] ?? info.frame?.[0] ?? middle(0)).toFixed(3),
+            -100000,
+            100000
+          ) +
+          dim(
+            'Z',
+            'z',
+            +(opts.center?.[1] ?? info.frame?.[2] ?? middle(2)).toFixed(3),
+            -100000,
+            100000
+          ) +
+          '</div>' +
+          dim(say('边长', 'Side length'), 'size', opts.size ?? 24, 4, 36),
+        say('预览区域', 'Preview area'),
+        async (data) => {
+          Object.assign(opts, { center: [+data.x, +data.z], size: +data.size, mode: 'district' })
+          await inspectSource()
+        }
+      )
+    })
+    change('chooseTime', () => {
+      modal(
+        say('选取片段', 'Pick a clip'),
+        dim(
+          say('起点（秒）', 'Start time in seconds'),
+          'start',
+          opts.media.start,
+          0,
+          Math.max(0, opts.media.duration - 0.01)
+        ),
+        say('更新预览', 'Update preview'),
+        async (data) => {
+          opts.media = await prepareMedia(list[0], +data.start)
+          await inspectSource()
+        }
+      )
+    })
+    change('exhibitMode', async () => {
+      opts.mode = 'exhibit'
+      await inspectSource()
+    })
+    change('findDoors', async () => {
+      opts.mode = 'repair'
+      await inspectSource()
+    })
+    change('rawImport', async () => {
+      opts.mode = 'original'
+      await inspectSource()
+    })
+    change('resetImport', async () => {
+      for (const key of ['width', 'height', 'offset', 'depth', 'side']) delete opts[key]
+      Object.assign(opts, { mode: 'auto', up: 'Y', scale: 1, center: undefined, terrain: undefined })
+      await inspectSource()
+    })
+    function positionGuest() {
+      const choices = (p, selected) =>
+        available(p)
+          .map(({ part, door }) => {
+            const id = part + '/' + door.id
+            return option(
+              id,
+              p.parts.find((q) => q.id === part).name +
+                ' · ' +
+                t(door.id) +
+                ' · ' +
+                num(door.width) +
+                ' m',
+              id === selected
+            )
+          })
+          .join('')
+      modal(
+        say('选择连接', 'Choose a link'),
+        select(
+          say('现有出口', 'Current exit'),
+          'source',
+          choices(project, choice && choice.from + '/' + choice.exit)
+        ) +
+          select(
+            say('作品入口', 'New entrance'),
+            'target',
+            choices(guest, choice && choice.to + '/' + choice.entry)
+          ) +
+          select(
+            say('接法', 'Connection'),
+            'mode',
+            option('auto', say('自动匹配', 'Automatic')) +
+              option('direct', say('直接相接', 'Direct')) +
+              option('bridge', say('加入连接长廊', 'Add an arcade'))
+          ),
+        say('验证并接入', 'Check and connect'),
+        applyJoin
+      )
+    }
+    async function applyJoin(options) {
+      await load({ action: 'fit', project, data: { guest, options }, zh })
+      show(say('已接通，可以试走。', 'Connected. Try the walk.'))
+    }
+    if (guest)
+      await previewScene(
+        $('incomingView'),
+        layout(guest),
+        screen ? 'screen' : mode === 'doorway' ? 'doorway' : null
+      )
+  }
+  await inspectSource()
+}
+
 async function importFile(file, id = null) {
   if (!file) return
   if (file.size > 48 * 1024 ** 2 || !file.size) throw { code: 'size' }
@@ -697,6 +1152,36 @@ async function importFile(file, id = null) {
   }
   await updateSpace(part, true)
 }
+function sourceGuide() {
+  modal(
+    say('从源工程导出', 'Export from your project'),
+    line(say('已有三维代码', 'Existing 3D code'), 'Three.js') +
+      para(
+        say(
+          '将适配器解压到自己的项目中，在场景加载完成后调用。请只在你信任的工程里运行。',
+          'Extract the adapter into a project you trust. Call it when your scene is ready.'
+        )
+      ) +
+      '<pre class="codeExample"><code>const { downloadScene } = await import(\n  "./world-kit-three/capture.mjs"\n)\nawait downloadScene(scene)</code></pre>' +
+      '<a class="visitLink" href="/adapters/world-kit-three.zip" download>' +
+      say('下载代码适配器', 'Download the adapter') +
+      ' ↓</a>' +
+      rule +
+      line(say('建模工程', 'Modelling project'), 'Blender 4.5') +
+      para(
+        say(
+          '安装本地插件后，在文件的导出菜单选择 World Kit Scene。其他工具请导出静态 GLB 或二进制 FBX。',
+          'Install the local add-on, then choose File → Export → World Kit Scene. Other editors can export static GLB or binary FBX.'
+        )
+      ) +
+      '<a class="visitLink" href="/adapters/world_kit_export.py" download>' +
+      say('下载导出插件', 'Download the add-on') +
+      ' ↓</a>' +
+      rule +
+      btn('import', say('导入导出的文件', 'Import the exported file'), 'mint full', '', 'addfile')
+  )
+}
+
 function openMenu() {
   modal(
     t('open'),
@@ -705,9 +1190,19 @@ function openMenu() {
       row(
         'glb',
         t('import'),
-        say('添加到当前工程，也可单独打开', 'Add to this project or start another one'),
+        say(
+          '模型、工程、照片或视频，可同时选配套文件',
+          'Models, projects, photos or videos. Include local dependencies.'
+        ),
         'addfile',
         'import'
+      ),
+      row(
+        'adapters',
+        say('从源工程导出', 'Export from your project'),
+        say('代码适配器和建模插件', 'Code adapter and modelling add-on'),
+        'save',
+        'sourceGuide'
       ),
       row('sample', say('载入示例', 'Load example'), t('demo'), 'route', 'sample')
     ])
@@ -743,7 +1238,10 @@ function exportMenu() {
     t('export'),
     rows(items) +
       para(
-        say('导出只写入下载文件，不会发送到审核端。', 'Export saves a local file without submitting it.')
+        say(
+          '导出只写入下载文件，不会发送到审核端。',
+          'Export saves a local file without submitting it.'
+        )
       )
   )
 }
@@ -832,6 +1330,11 @@ function inspect(id, point) {
       line(say('模型尺寸', 'Dimensions'), [dims[0], dims[2], dims[1]].join(' × ')) +
       line(say('三角面', 'Triangles'), num(info.triangles)) +
       line(say('可站立面积', 'Clear area'), num(piece.area) + ' m²') +
+      '<div class="line"><span>' +
+      say('漫游光线', 'Walk lighting') +
+      '</span>' +
+      btn('lighting', t(part.model.look ?? 'day'), 'smallbtn', id) +
+      '</div>' +
       issues.map((q) => '<p class="bad">' + esc(issueLabel(q)) + '</p>').join('') +
       rule +
       '<div class="line"><b>' +
@@ -938,7 +1441,9 @@ async function readTable(file, id) {
   if (part.model.markers.length) {
     const r = checkOpenings({ ...doc, openings: part.model.markers }, doc)
     if (!r.ok)
-      throw Error(say('入口表和原模型的相对门位不同。', 'The table does not match the existing markers.'))
+      throw Error(
+        say('入口表和原模型的相对门位不同。', 'The table does not match the existing markers.')
+      )
   }
   modal(
     say('应用入口表', 'Apply doorway table'),
@@ -982,7 +1487,9 @@ function connectForm(index = null) {
       select(say('终点', 'To'), 'to', optionList(to)) +
       detail +
       (previous ? btn('unlink', say('断开连接', 'Disconnect'), 'bad', index, 'link') : '') +
-      para(say('接入时自动旋转、平移，保留原始尺度。', 'Rooms rotate and translate without rescaling.')),
+      para(
+        say('接入时自动旋转、平移，保留原始尺度。', 'Rooms rotate and translate without rescaling.')
+      ),
     say('连接并复检', 'Join and check'),
     (d) => {
       const a = free[+d.from],
@@ -1006,15 +1513,20 @@ function requestSubmit() {
     return
   }
   const local = session.receiver === 'Local'
-  const description = local
+  const description = session.demo
     ? say(
-        '项目会保存在这台电脑的本机审核箱。不会上传到公网。',
-        'This saves to the review inbox on this computer. Nothing is uploaded to a public site.'
+        '演示收件箱会在关闭服务后清空。请自行保存工程。',
+        'This demo inbox is cleared on shutdown. Save a copy of your project.'
       )
-    : say(
-        '工程将发送到已连接的本机审核端，审核通过不会自动发布。',
-        'The connected local reviewer will receive this project. Approval does not publish it.'
-      )
+    : local
+      ? say(
+          '项目会保存在这台电脑的本机审核箱。不会上传到公网。',
+          'This saves to the review inbox on this computer. Nothing is uploaded to a public site.'
+        )
+      : say(
+          '工程将发送到已连接的本机审核端，审核通过不会自动发布。',
+          'The connected local reviewer will receive this project. Approval does not publish it.'
+        )
   modal(
     t('submit'),
     line(say('工程', 'Project'), project.title) +
@@ -1036,13 +1548,26 @@ function requestSubmit() {
         '我有权提交这些文件和内嵌贴图，已移除敏感信息。',
         'I have permission to submit these models and embedded images and have removed sensitive information.'
       ) +
-      '</label>',
+      '</label>' +
+      (session.world
+        ? '<label class="agree"><input type="checkbox" name="share">' +
+          say(
+            '允许审核通过后接入本机 World，访客可看到标题并载入模型和贴图。可随时撤回。',
+            'Allow the reviewed work to appear in local World. Visitors can load its title, models and images. Withdraw at any time.'
+          ) +
+          '</label>'
+        : ''),
     say('确认投稿', 'Submit for review'),
     async (data) => {
       const bytes = await work({ action: 'save', project })
       const note = data.note.replace(/[\r\n]+/g, ' ').trim(),
         credit = data.credit.trim()
-      const payload = JSON.stringify({ note, credit, consent: data.rights === 'on' })
+      const payload = JSON.stringify({
+        note,
+        credit,
+        consent: data.rights === 'on',
+        share: session.world === true && data.share === 'on'
+      })
       const body = new Blob([payload.slice(0, -1), ',"project":', bytes, '}'], {
         type: 'application/json'
       })
@@ -1052,6 +1577,164 @@ function requestSubmit() {
     }
   )
 }
+
+const gateName = (g) => (zh ? g.cn : g.label)
+const worldLink = (slot = '') =>
+  '<a class="visitLink" target="_blank" rel="noopener" href="/world?lang=' +
+  (zh ? 'zh' : 'en') +
+  (slot ? '&amp;slot=' + encodeURIComponent(slot) : '') +
+  '">' +
+  esc(say('进入共创区', 'Visit community spaces')) +
+  ' ↗</a>'
+
+async function gates() {
+  const rows = await api('mounts')
+  const info = rows
+    .map(
+      (g) =>
+        line(gateName(g), g.title || say('空闲', 'Available')) +
+        (g.id ? worldLink(g.slot) + btn('unmount', say('移除', 'Disconnect'), 'bad', g.slot) : '') +
+        btn('gateHistory', say('历史版本', 'History'), 'smallbtn', g.slot)
+    )
+    .join(rule)
+  modal(
+    say('本机 World 入口', 'Local World entrances'),
+    info + rule + btn('inbox', t('review'), 'border full')
+  )
+}
+
+async function mountOptions(id, defaults = {}) {
+  const [entries, row] = await Promise.all([api('mounts'), getReceipt(id)])
+  if (!row.share || row.state !== 'accepted') throw { code: 'unshared' }
+  const data = await api('submissions/' + id, null, true)
+  const free = await work({ action: 'doors', data })
+  if (!free.length) throw { code: 'missing' }
+  const first = defaults.slot ?? entries.find((g) => !g.id)?.slot ?? entries[0].slot
+  modal(
+    say('接入本机 World', 'Connect to local World'),
+    line(say('作品', 'Work'), row.title) +
+      select(
+        say('共创区位置', 'Community gate'),
+        'slot',
+        entries
+          .map((g) =>
+            option(
+              g.slot,
+              gateName(g) + ' · ' + (g.title || say('空闲', 'Available')),
+              g.slot === first
+            )
+          )
+          .join('')
+      ) +
+      select(
+        say('作品入口', 'Guest entrance'),
+        'entry',
+        free
+          .map((d) =>
+            option(
+              d.entry,
+              d.name + ' · ' + t(d.label) + ' · ' + num(d.width) + ' m',
+              defaults.entry === d.entry
+            )
+          )
+          .join('')
+      ) +
+      para(
+        say(
+          '会用审核通过的版本重新检查接缝和通行。已占用的入口需再次确认替换。',
+          'The approved version is checked for alignment and a clear path. Replacing a work requires confirmation.'
+        )
+      ),
+    say('检查并接入', 'Check and connect'),
+    ({ slot, entry }) => {
+      const gate = entries.find((r) => r.slot === slot)
+      if (gate.id === id && gate.entry === entry) throw { code: 'conflict' }
+      return gate.id
+        ? modal(
+            say('替换当前作品', 'Replace the current work'),
+            line(gateName(gate), gate.title) +
+              line(say('换为', 'Replace with'), row.title) +
+              para(
+                say(
+                  '原作品会从该入口移除，已授权且未撤回时可从历史重新接入。',
+                  'The previous work can be restored from history while permission is active.'
+                )
+              ),
+            say('确认替换', 'Replace'),
+            () => applyGate(gate, id, entry)
+          )
+        : applyGate(gate, id, entry)
+    }
+  )
+}
+
+async function applyGate(g, id, entry) {
+  const q = await api('mounts', { slot: g.slot, revision: g.revision, id, entry, confirm: true })
+  modal(
+    id ? say('已接通', 'Connected') : say('已移除', 'Disconnected'),
+    line(gateName(g), q.title || say('空闲', 'Available')) +
+      (q.title ? worldLink(q.slot) : '') +
+      rule +
+      btn('gates', say('管理入口', 'Manage entrances'), 'border full') +
+      btn('inbox', t('review'), 'smallbtn full')
+  )
+}
+async function removeGate(slot) {
+  const g = (await api('mounts')).find((r) => r.slot === slot)
+  if (!g?.id) throw { code: 'conflict' }
+  modal(
+    say('从共创区移除', 'Disconnect from World'),
+    line(gateName(g), g.title) +
+      para(
+        say(
+          '保留审核记录和投稿，只关闭此入口。',
+          'Keep the submission and its review. Close this entrance only.'
+        )
+      ),
+    say('确认移除', 'Disconnect'),
+    () => applyGate(g, null, null)
+  )
+}
+async function gateHistory(slot) {
+  const [history, items, slots] = await Promise.all([
+    api('mounts/' + slot + '/history'),
+    api('submissions'),
+    api('mounts')
+  ])
+  const gate = slots.find((g) => g.slot === slot)
+  const records = history
+    .slice()
+    .reverse()
+    .map((r) => {
+      const old = items.find((q) => q.id === r.after.id)
+      const can =
+        old?.share && old.state === 'accepted' && (gate.id !== old.id || gate.entry !== r.after.entry)
+      return (
+        line(
+          'v' + r.after.revision,
+          old?.title ||
+            (r.action === 'withdraw' ? say('作者已撤回', 'Withdrawn') : say('空闲', 'Available'))
+        ) +
+        para(
+          new Date(r.at).toLocaleString(zh ? 'zh-CN' : 'en-US') + (old ? ' · ' + t(old.state) : '')
+        ) +
+        (can
+          ? btn(
+              'restore',
+              say('重新接入', 'Restore'),
+              'smallbtn',
+              slot + ':' + old.id + ':' + r.after.entry
+            )
+          : '')
+      )
+    })
+  modal(
+    gateName(gate) + ' · ' + say('历史版本', 'History'),
+    (records.length ? records.join(rule) : para(say('暂无记录', 'No history yet'))) +
+      btn('gates', say('管理入口', 'Manage entrances'), 'border full')
+  )
+}
+
 async function inbox() {
   const entries = await api('submissions')
   const title = session.review ? t('review') : t('inbox')
@@ -1059,7 +1742,11 @@ async function inbox() {
     row(
       String(r.id),
       r.title,
-      t(r.state) + ' · ' + r.credit + ' · ' + new Date(r.created).toLocaleString(zh ? 'zh-CN' : 'en-US'),
+      t(r.state) +
+        ' · ' +
+        r.credit +
+        ' · ' +
+        new Date(r.created).toLocaleString(zh ? 'zh-CN' : 'en-US'),
       r.state === 'accepted' ? 'ok' : 'cube',
       'receipt'
     )
@@ -1070,6 +1757,10 @@ async function inbox() {
     '<p class="mini">' +
       esc(receiver) +
       '</p>' +
+      (session.review && session.world
+        ? btn('gates', say('管理 World 入口', 'Manage World entrances'), 'border full')
+        : '') +
+      (session.world ? worldLink() : '') +
       (list.length ? rows(list) : para(say('这里还没有投稿。', 'No submissions here yet.'))) +
       rule +
       btn('inbox', say('刷新', 'Refresh'), 'border full')
@@ -1085,6 +1776,12 @@ function receiptDetails(rowData) {
     line(say('状态', 'Status'), t(q.state), 'good') +
       line(say('编号', 'Receipt'), '#' + q.id) +
       line(say('署名', 'Credit'), q.credit) +
+      (session.world && !removed
+        ? line(
+            say('本机展示', 'Local display'),
+            q.share ? say('已授权', 'Allowed') : say('未授权', 'Private')
+          )
+        : '') +
       para(q.note) +
       (q.reason
         ? '<p class="caution">' + esc(say('退回原因 · ', 'Returned · ') + q.reason) + '</p>'
@@ -1098,7 +1795,9 @@ function receiptDetails(rowData) {
           )
         : btn(
             'loadReceipt',
-            reviewed ? say('重新打开工程', 'Reopen project') : say('打开工程试走', 'Open for inspection'),
+            reviewed
+              ? say('重新打开工程', 'Reopen project')
+              : say('打开工程试走', 'Open for inspection'),
             'mint full',
             q.id,
             'walk'
@@ -1114,6 +1813,9 @@ function receiptDetails(rowData) {
                 )
               )) +
           btn('return', say('退回修改', 'Return to author'), 'border full', q.id)
+        : '') +
+      (session.review && session.world && q.share && q.state === 'accepted'
+        ? btn('mount', say('接入本机 World', 'Connect to local World'), 'border full', q.id)
         : '') +
       (!session.review && !removed
         ? btn('withdraw', say('撤回投稿', 'Withdraw'), 'bad full', q.id)
@@ -1146,12 +1848,13 @@ function decision(action, id) {
       : action === 'return'
         ? say('退回修改', 'Return to author')
         : say('撤回投稿', 'Withdraw submission')
-  if (action === 'accept' && !(activeReview?.id === id && activeReview.walked)) throw { code: 'confirm' }
+  if (action === 'accept' && !(activeReview?.id === id && activeReview.walked))
+    throw { code: 'confirm' }
   const description =
     action === 'withdraw'
       ? say(
-          '撤回会删除审核箱中的这份工程，保留收据。此操作不能恢复，请先导出本机副本。',
-          'Withdrawal deletes this copy from the inbox and keeps the receipt. Export your own copy first.'
+          '撤回将关闭该稿所有入口，删除审核箱中的这份工程并保留收据。请先导出本机副本。',
+          'Withdrawal closes all its entrances, deletes this copy from the inbox and keeps the receipt. Export your own copy first.'
         )
       : action === 'return'
         ? say('作者可以参考你的说明重新提交。', 'The author can revise and resubmit.')
@@ -1216,6 +1919,8 @@ function help() {
 function commands(action, arg) {
   const part = selected && find(selected)
   switch (action) {
+    case 'sourceGuide':
+      return sourceGuide()
     case 'open':
       return openMenu()
     case 'templates':
@@ -1229,7 +1934,7 @@ function commands(action, arg) {
         warnReplace(t('demo'), () => load({ action: 'sample', zh }, { history: 'clear', clean: true }))
       )
     case 'import':
-      return askFile('.glb', (file) => importFile(file))
+      return askFile(formats, intake)
     case 'replace':
       return askFile('.glb', (file) => importFile(file, arg))
     case 'inspect':
@@ -1254,6 +1959,25 @@ function commands(action, arg) {
         t('save'),
         (d) => runProject({ ...project, title: d.name.trim() }, { reset: false })
       )
+    case 'lighting': {
+      const current = part.model.look ?? 'day'
+      return modal(
+        say('漫游光线', 'Walk lighting'),
+        select(
+          say('进入此空间后', 'In this space'),
+          'look',
+          ['day', 'evening', 'night'].map((key) => option(key, t(key), current === key)).join('')
+        ) +
+          para(
+            say(
+              '光线会在门口过渡。导出多空间时，请用工程文件保留每处设置。',
+              'Lighting blends across entrances. Save a project to retain individual settings.'
+            )
+          ),
+        t('save'),
+        (data) => updateSpace({ ...part, model: { ...part.model, look: data.look } })
+      )
+    }
     case 'renameRoom':
       return modal(
         say('重命名', 'Rename'),
@@ -1307,6 +2031,18 @@ function commands(action, arg) {
       )
     case 'inbox':
       return busy(inbox)
+    case 'gates':
+      return busy(gates)
+    case 'mount':
+      return busy(() => mountOptions(+arg))
+    case 'unmount':
+      return busy(() => removeGate(arg))
+    case 'gateHistory':
+      return busy(() => gateHistory(arg))
+    case 'restore': {
+      const [slot, id, entry] = arg.split(':')
+      return busy(() => mountOptions(+id, { slot, entry }))
+    }
     case 'receipt':
       return busy(async () => receiptDetails(await getReceipt(+arg)))
     case 'loadReceipt':
@@ -1319,7 +2055,7 @@ function commands(action, arg) {
 }
 $('file').onchange = (e) => {
   const file = e.target.files[0]
-  if (file && readFile) busy(() => readFile(file))
+  if (file && readFile) busy(() => readFile(e.target.multiple ? [...e.target.files] : file))
 }
 for (const event of ['dragenter', 'dragover', 'dragleave', 'drop'])
   document.addEventListener(event, (e) => {
@@ -1327,11 +2063,8 @@ for (const event of ['dragenter', 'dragover', 'dragleave', 'drop'])
     if (pending || view?.walking || $('modal').open) return
     $('drop').hidden = event === 'dragleave' || event === 'drop'
     if (event === 'drop') {
-      if (e.dataTransfer.files.length !== 1) {
-        fail(say('请每次导入一个文件。', 'Import one file at a time.'))
-        return
-      }
-      busy(() => importFile(e.dataTransfer.files[0]))
+      const files = [...e.dataTransfer.files]
+      busy(() => intake(files))
     }
   })
 window.addEventListener('keydown', (e) => {

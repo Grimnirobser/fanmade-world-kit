@@ -1187,3 +1187,136 @@ dialog #error {
   font-size: 12px;
   color: #98aeb3;
 }
+#incomingView {
+  display: block;
+  width: 100%;
+  height: clamp(125px, 22dvh, 194px);
+  border-radius: 10px;
+  margin-bottom: 14px;
+  background: #cad7d3;
+}
+.intakeMeta {
+  margin: 6px 0 8px;
+  font-variant-numeric: tabular-nums;
+  color: #bacbca;
+}
+.intakeNotes {
+  color: #f2d4a7;
+  padding-left: 10px;
+  border-left: 2px solid #b69e72;
+}
+.intakeLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  margin: 8px 0 0;
+}
+.intakeLinks button.smallbtn {
+  min-height: 36px;
+  padding: 4px 0;
+  margin: 0;
+  max-width: 100%;
+}
+
+.visiting .brand {
+  text-decoration: none;
+  color: inherit;
+  width: auto;
+}
+.visiting #language {
+  margin-left: auto;
+}
+.visiting #areas {
+  margin: 0;
+  min-width: 30px;
+  max-width: min(370px, 48vw);
+}
+.visiting #areaLabel {
+  font-weight: 500;
+  color: var(--faded);
+}
+.visiting #welcome {
+  margin: auto;
+  max-width: 420px;
+  padding: 20px;
+  text-align: center;
+  color: #17292f;
+}
+.visiting #welcome p {
+  line-height: 1.5;
+}
+.visiting #welcome button {
+  margin: 20px auto 0;
+  padding: 10px 25px;
+}
+.visiting #summary {
+  min-width: 0;
+  padding: 10px 15px;
+}
+@media (max-width: 680px) {
+  .visiting header {
+    gap: 9px;
+    padding: 0 11px;
+  }
+  .visiting #areaLabel,
+  .visiting .brand b {
+    display: none;
+  }
+  .visiting #areas {
+    flex: 1;
+    max-width: none;
+  }
+  .visiting #summary {
+    max-width: calc(100% - 55px);
+    font-size: 12px;
+  }
+}
+.visitLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  color: #8bdfbd;
+  font-size: 14px;
+  text-decoration: none;
+  margin: 6px 15px 8px 0;
+}
+.visitLink:hover {
+  text-decoration: underline;
+}
+
+#backToHost {
+  position: fixed;
+  z-index: 18;
+  left: 16px;
+  top: max(20px, env(safe-area-inset-top));
+  background: #152b31e6;
+  border-radius: 12px;
+  padding: 10px 15px;
+  font-size: 14px;
+  color: white;
+  min-height: 44px;
+}
+body:not(.immersive) #backToHost {
+  display: none;
+}
+@media (max-width: 600px) {
+  #backToHost {
+    top: max(82px, calc(70px + env(safe-area-inset-top)));
+    font-size: 13px;
+    min-height: 38px;
+    padding: 8px 11px;
+  }
+}
+
+.codeExample {
+  padding: 14px;
+  border-radius: 8px;
+  background: #0b1d22;
+  color: #d5f4ed;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+}

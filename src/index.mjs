@@ -6,23 +6,12 @@ export { templateGLB, templates } from './templates/campus.mjs'
 export { openProject, saveProject, sampleProject, space, withMarkers } from './project.mjs'
 export { layout, worldPoint, localPoint } from './layout.mjs'
 export { assemble } from './walk.mjs'
-import { projectStats } from './project.mjs'
+import { projectStats, available } from './project.mjs'
 import { limits } from './openings.mjs'
 
-export function createProject(title, first) {
-  const project = { format: 'world-kit/1', title, parts: [first], links: [] }
-  projectStats(project)
-  return project
-}
-
-export function available(project) {
-  const taken = new Set(project.links.flatMap((e) => [e.from + '/' + e.exit, e.to + '/' + e.entry]))
-  return project.parts.flatMap((part) =>
-    part.model.markers
-      .filter((d) => !taken.has(part.id + '/' + d.id))
-      .map((door) => ({ part: part.id, door }))
-  )
-}
+export { createProject, available } from './project.mjs'
+export { inferEntrances, floorFrame } from './entrances.mjs'
+export { joinProjects, suggestJoin, promenade } from './joins.mjs'
 
 // A suggestion is never persisted until the author confirms a pair. A size
 // match does not imply that the two rooms have a shared real-world location.
@@ -72,3 +61,7 @@ export function summary(scene) {
     walk: { length: scene.walk.length, area: scene.walk.area, waypoints: scene.walk.route }
   }
 }
+export { ingestFiles } from './codecs.mjs'
+export { unzipScene } from './archive.mjs'
+export { importScene, compactModel } from './import.mjs'
+export { exhibit, district, doorway, screenRoom, convertAxes } from './stage.mjs'
